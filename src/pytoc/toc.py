@@ -21,8 +21,10 @@ __all__ = [
     "TOCEnvironment",
     "TOCFamily",
     "TOCTextLocale",
+    "TOCRegion",
     "TOCAddonLoadError",
     "TOC_GAME_TYPE_TO_FAMILY",
+    "TOC_REGIONAL_TEXT_LOCALES",
     # evaluation
     "TOCEvaluationContext",
     "TOCFileEntry",

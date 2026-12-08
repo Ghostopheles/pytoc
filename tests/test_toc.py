@@ -288,3 +288,35 @@ def test_textlocale_file_entry():
     assert file.resolve_path(ctx) == f"{TOCTextLocale.enUS}/Dragon.lua"
     assert file.should_load(ctx)
     assert file.export() == path
+
+
+@pytest.mark.parametrize(
+    "locale, region, expected",
+    [
+        (TOCTextLocale.enUS, TOCRegion.EU, TOCTextLocale.enGB),
+        (TOCTextLocale.enGB, TOCRegion.EU, TOCTextLocale.enGB),
+        (TOCTextLocale.ptBR, TOCRegion.EU, TOCTextLocale.ptPT),
+        (TOCTextLocale.ptPT, TOCRegion.EU, TOCTextLocale.ptPT),
+        (TOCTextLocale.enUS, TOCRegion.NA, TOCTextLocale.enUS),
+        (TOCTextLocale.enGB, TOCRegion.NA, TOCTextLocale.enUS),
+        (TOCTextLocale.ptBR, TOCRegion.NA, TOCTextLocale.ptBR),
+        (TOCTextLocale.ptPT, TOCRegion.NA, TOCTextLocale.ptBR),
+        (TOCTextLocale.deDE, TOCRegion.EU, TOCTextLocale.deDE),
+        (TOCTextLocale.koKR, TOCRegion.KR, TOCTextLocale.koKR),
+    ],
+)
+def test_regional_textlocale_file_entry(locale: TOCTextLocale, region: TOCRegion, expected: TOCTextLocale):
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, locale, Region=region)
+
+    path = "Locales/[RegionalTextLocale].lua"
+    file = TOCFileEntry(path)
+    assert file.resolve_path(ctx) == f"Locales/{expected}.lua"
+    assert file.export() == path
+
+
+def test_regional_textlocale_requires_region():
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+
+    with pytest.raises(ValueError, match="Region"):
+        TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)
+    assert TOCFileEntry("Locales/[TextLocale].lua").resolve_path(ctx) == "Locales/enUS.lua"

@@ -149,6 +149,13 @@ for file_line in toc.Files:
         print(file_line.FileEntry.resolve_path(ctx))
 ```
 
+`resolve_path` expands the file path variables `[Family]`, `[Game]`, `[TextLocale]` and `[RegionalTextLocale]`. `[RegionalTextLocale]` needs a `Region` on the context; resolving it without one raises `ValueError`. Only the wiki-confirmed pairs are mapped so far (EU: enUS → enGB, ptBR → ptPT; NA: enGB → enUS, ptPT → ptBR); every other locale passes through unchanged.
+
+```py
+ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS, Region=TOCRegion.EU)
+TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)  # "Locales/enGB.lua"
+```
+
 ### Conditional directives
 
 Directive lines take the same inline load conditions as file entries, so one directive can have several variants:

@@ -46,6 +46,27 @@ class TOCTextLocale(StrEnum):
     ptBR = "ptBR"
 
 
+class TOCRegion(StrEnum):
+    NA = "NA"
+    EU = "EU"
+    KR = "KR"
+    TW = "TW"
+    CN = "CN"
+
+
+# only the pairs confirmed by warcraft.wiki.gg; anything unlisted expands to the client's TextLocale
+TOC_REGIONAL_TEXT_LOCALES: dict[TOCRegion, dict[TOCTextLocale, TOCTextLocale]] = {
+    TOCRegion.EU: {
+        TOCTextLocale.enUS: TOCTextLocale.enGB,
+        TOCTextLocale.ptBR: TOCTextLocale.ptPT,
+    },
+    TOCRegion.NA: {
+        TOCTextLocale.enGB: TOCTextLocale.enUS,
+        TOCTextLocale.ptPT: TOCTextLocale.ptBR,
+    },
+}
+
+
 TOC_GAME_TYPE_TO_FAMILY = {
     TOCGameType.Standard: TOCFamily.Mainline,
     TOCGameType.Mainline: TOCFamily.Mainline,

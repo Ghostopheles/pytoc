@@ -1,3 +1,4 @@
+from typing import Optional
 from dataclasses import dataclass, field
 
 from .enums import *
@@ -9,6 +10,7 @@ class TOCEvaluationContext:
     Environment: TOCEnvironment
     TextLocale: TOCTextLocale
     LoadedAddons: dict[str, bool] = field(default_factory=dict)
+    Region: Optional[TOCRegion] = None
 
     @property
     def Family(self) -> TOCFamily:
@@ -16,6 +18,12 @@ class TOCEvaluationContext:
             return TOC_GAME_TYPE_TO_FAMILY[self.GameType]
         except KeyError:
             raise KeyError(f"Unknown GameType specified: {self.GameType}")
+
+    @property
+    def RegionalTextLocale(self) -> TOCTextLocale:
+        if self.Region is None:
+            raise ValueError("RegionalTextLocale requires a Region on the TOCEvaluationContext")
+        return TOC_REGIONAL_TEXT_LOCALES.get(self.Region, {}).get(self.TextLocale, self.TextLocale)
 
     def load_addon(self, addon_name: str):
         self.LoadedAddons[addon_name] = True

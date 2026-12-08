@@ -11,7 +11,12 @@ from .context import TOCEvaluationContext
 
 _TOC_VAR_PATTERN = re.compile(r"\[([A-Za-z0-9_]+)\]")
 
-_TOC_DEFAULT_VARIABLES = {"family": lambda ctx: ctx.Family, "game": lambda ctx: ctx.GameType, "textlocale": lambda ctx: ctx.TextLocale}
+_TOC_DEFAULT_VARIABLES = {
+    "family": lambda ctx: ctx.Family,
+    "game": lambda ctx: ctx.GameType,
+    "textlocale": lambda ctx: ctx.TextLocale,
+    "regionaltextlocale": lambda ctx: ctx.RegionalTextLocale,
+}
 
 
 @dataclass(frozen=True)
@@ -27,10 +32,10 @@ class TOCFileEntry:
     def resolve_path(self, ctx: TOCEvaluationContext) -> str:
         def replace(match: re.Match):
             name = match.group(1)
-            try:
-                return _TOC_DEFAULT_VARIABLES[name.lower()](ctx)
-            except KeyError:
+            resolver = _TOC_DEFAULT_VARIABLES.get(name.lower())
+            if resolver is None:
                 raise KeyError(f"Undefined file path variable: {name}")
+            return resolver(ctx)
 
         return _TOC_VAR_PATTERN.sub(replace, self.RawFilePath)
 
