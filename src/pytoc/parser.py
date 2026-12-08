@@ -10,18 +10,7 @@ from .file_entry import *
 from .directives import *
 
 FILE_CONDITION_VARIABLE_PATTERN = re.compile(r"\[([^\]]+)\]")
-
-CONDITION_DIRECTIVES_TO_CLASS = {
-    "AllowLoad": TOCAllowLoad,
-    "AllowLoadGameType": TOCAllowLoadGameType,
-    "AllowLoadEnvironment": TOCAllowLoadEnvironment,
-    "AllowLoadTextLocale": TOCAllowLoadTextLocale,
-    "ExcludeLoad": TOCExcludeLoad,
-    "ExcludeLoadGameType": TOCExcludeLoadGameType,
-    "ExcludeLoadEnvironment": TOCExcludeLoadEnvironment,
-    "ExcludeLoadTextLocale": TOCExcludeLoadTextLocale,
-}
-CONDITION_DIRECTIVES_LOWER = {key.lower() for key in CONDITION_DIRECTIVES_TO_CLASS.keys()}
+INLINE_CONDITION_PATTERN = re.compile(r"\[\s*([A-Za-z]+)(?:\s+([^\]]*))?\]")
 
 
 class TOCLineNode:
@@ -67,6 +56,12 @@ class TOCDirectiveLine(TOCLineNode):
     ExtendedName: Optional[str] = None
     IsExtendedDirective: bool = False
     AllowDuplicates: bool = True
+    Conditions: Optional[list[TOCCondition]] = None
+    # the condition blocks as written in the source, re-emitted verbatim when the value is rewritten
+    ConditionsRaw: str = ""
+
+    def should_load(self, ctx: TOCEvaluationContext) -> bool:
+        return evaluate_conditions(self.Conditions, ctx)
 
 
 # abstract syntax tree pog
@@ -155,7 +150,10 @@ def parse_typed_value(raw_value: str, spec: TOCDirectiveSpec):
         return TOCEnumValue[enum_type](raw_value, enum_type[raw_value.strip()])
 
     if _type in CONDITION_DIRECTIVES_TO_CLASS.values():
-        values = raw_value if isinstance(raw_value, list) else frozenset([raw_value])
+        if isinstance(raw_value, str):
+            values = frozenset(v.strip() for v in raw_value.split(",") if v.strip())
+        else:
+            values = frozenset(raw_value)
         return _type(values)
 
     if not isinstance(raw_value, _type):
@@ -164,9 +162,36 @@ def parse_typed_value(raw_value: str, spec: TOCDirectiveSpec):
     return raw_value
 
 
+def extract_inline_conditions(text: str) -> tuple[str, list[TOCCondition], str]:
+    """Pulls the recognized `[Condition args]` blocks out of `text`.
+
+    Returns the remaining text, the parsed conditions, and the raw blocks joined in
+    source order. Bracketed text that isn't a known condition is left in place.
+    """
+    conditions: list[TOCCondition] = []
+    blocks: list[str] = []
+
+    def replace(match: re.Match) -> str:
+        parsed = parse_condition(match.group(0)[1:-1])
+        if parsed is None:
+            return match.group(0)
+        conditions.append(parsed)
+        blocks.append(match.group(0))
+        return ""
+
+    remaining = INLINE_CONDITION_PATTERN.sub(replace, text)
+    return remaining, conditions, " ".join(blocks)
+
+
 def parse_directive_line(line_no: int, line: str) -> Optional[TOCDirectiveLine]:
     name, value = line.split(": ", 1)
     name = name.split(" ", 1)[1]
+
+    remaining, conditions, conditions_raw = extract_inline_conditions(value)
+    if conditions:
+        line_ending = value[len(value.rstrip("\r\n")) :]
+        value = remaining.strip() + line_ending
+
     canonical, base, locale = resolve_directive_name_and_locale(name)
     is_extended = is_extended_directive(canonical)
 
@@ -198,6 +223,8 @@ def parse_directive_line(line_no: int, line: str) -> Optional[TOCDirectiveLine]:
         Value=parsed_value,
         IsExtendedDirective=is_extended,
         LineNumber=line_no,
+        Conditions=conditions or None,
+        ConditionsRaw=conditions_raw,
     )
 
 
@@ -219,13 +246,16 @@ def split_file_path_and_conditions(line: str):
 
 
 def parse_condition(text: str) -> Optional[TOCCondition]:
-    name, *rest = text.split(None, 1)
+    parts = text.split(None, 1)
+    if not parts:
+        return None
+    name, *rest = parts
     args = []
 
     if rest:
-        args = [a.strip() for a in rest[0].split(",")]
+        args = [a.strip() for a in rest[0].split(",") if a.strip()]
 
-    condition_class = CONDITION_DIRECTIVES_TO_CLASS.get(name)
+    condition_class = CONDITION_DIRECTIVES_LOWER.get(name.lower())
 
     if condition_class:
         return condition_class(frozenset(args))

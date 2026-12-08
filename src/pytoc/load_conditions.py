@@ -1,6 +1,7 @@
-from typing import Any
+from typing import Any, Optional
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 
 from .enums import *
 from .context import TOCEvaluationContext
@@ -16,7 +17,7 @@ class TOCCondition(ABC):
     def evaluate(self, ctx: TOCEvaluationContext) -> bool: ...
 
     def export(self, add_newline: bool = True) -> str:
-        body = f"[{self.ExportName} " + ", ".join(self.Values) + "]"
+        body = f"[{self.ExportName} " + ", ".join(sorted(str(v) for v in self.Values)) + "]"
         return body + ("\n" if add_newline else "")
 
 
@@ -93,3 +94,29 @@ class TOCExcludeLoadTextLocale(TOCCondition):
 
     def evaluate(self, ctx: TOCEvaluationContext) -> bool:
         return ctx.TextLocale not in self.Values
+
+
+CONDITION_DIRECTIVES_TO_CLASS = {
+    "AllowLoad": TOCAllowLoad,
+    "AllowLoadGameType": TOCAllowLoadGameType,
+    "AllowLoadEnvironment": TOCAllowLoadEnvironment,
+    "AllowLoadTextLocale": TOCAllowLoadTextLocale,
+    "ExcludeLoad": TOCExcludeLoad,
+    "ExcludeLoadGameType": TOCExcludeLoadGameType,
+    "ExcludeLoadEnvironment": TOCExcludeLoadEnvironment,
+    "ExcludeLoadTextLocale": TOCExcludeLoadTextLocale,
+}
+CONDITION_DIRECTIVES_LOWER = {key.lower(): cls for key, cls in CONDITION_DIRECTIVES_TO_CLASS.items()}
+
+
+type TOCConditionKey = frozenset[tuple[type, frozenset[Any]]]
+
+
+def evaluate_conditions(conditions: Optional[Iterable[TOCCondition]], ctx: TOCEvaluationContext) -> bool:
+    """Returns True if every condition passes. An empty or missing list always passes."""
+    return all(condition.evaluate(ctx) for condition in conditions or ())
+
+
+def conditions_key(conditions: Optional[Iterable[TOCCondition]]) -> TOCConditionKey:
+    """Order-insensitive identity of a set of conditions, used to tell directive variants apart. Unconditional lines map to an empty key."""
+    return frozenset((type(condition), frozenset(condition.Values)) for condition in conditions or ())

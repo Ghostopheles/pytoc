@@ -8,6 +8,15 @@
 - `ExtendedDirectives` and `UnknownDirectives` return read-only mappings, so writes to them raise instead of being silently lost.
 - Load conditions accept a bare value: `toc.AllowLoadGameType = TOCGameType.Classic`.
 - `pytoc` now ships an explicit `__all__` and is checked by `pyright` in CI.
+- Directive lines now support inline load conditions (`## Title: X [AllowLoadGameType forever]`), matching the client. Conditions are parsed off the value and kept verbatim on export.
+  - Plain reads (`toc.Title`, `get_directive`) only see unconditional lines. `get_directive(name, ctx)` / `get_translation(..., ctx)` resolve a directive for a given `TOCEvaluationContext`, and `can_load_addon` now uses that resolution.
+  - `set_directive`, `set_translation` and `remove_directive` take `conditions=` to target one variant; `remove_directive(..., all_variants=True)` removes every line. Assigning an attribute only touches the unconditional line.
+  - Added `get_directive_variants(name)` to list every line for a directive with its conditions.
+- When a scalar directive appears more than once, the **last** line now wins (previously the first), matching the client.
+- Inline condition names are matched case-insensitively.
+- Fixed `## AllowLoadGameType: a, b` (and the other condition directives) being parsed as a single value containing the comma and trailing newline.
+- `TOCCondition.export` sorts its values, so exported condition text is deterministic.
+- Added the `forever`, `camelot` and `cata` game types.
 
 **Breaking:** `TOCFile` no longer uses a metaclass, and `_DirectiveDescriptor` / `_TOCFileMeta` are gone. Assigning an unknown attribute now mutates the file rather than the instance.
 

@@ -35,15 +35,7 @@ class TOCFileEntry:
         return _TOC_VAR_PATTERN.sub(replace, self.RawFilePath)
 
     def should_load(self, ctx: TOCEvaluationContext) -> bool:
-        should_load = True
-        if self.Conditions:
-            for condition in self.Conditions:
-                condition: TOCCondition
-                if not condition.evaluate(ctx):
-                    should_load = False
-                    break
-
-        return should_load
+        return evaluate_conditions(self.Conditions, ctx)
 
     def export(self) -> str:
         path = self.RawFilePath

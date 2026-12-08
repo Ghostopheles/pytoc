@@ -7,10 +7,13 @@ class TOCGameType(StrEnum):
     Wowhack = "wowhack"
     Wowlabs = "wowlabs"
     Plunderstorm = "plunderstorm"
+    Forever = "forever"
+    Camelot = "camelot"
     Classic = "classic"
     Vanilla = "vanilla"
     TBC = "tbc"
     Wrath = "wrath"
+    Cata = "cata"
     Mists = "mists"
 
 
@@ -49,10 +52,13 @@ TOC_GAME_TYPE_TO_FAMILY = {
     TOCGameType.Wowhack: TOCFamily.Mainline,
     TOCGameType.Wowlabs: TOCFamily.Mainline,
     TOCGameType.Plunderstorm: TOCFamily.Mainline,
+    TOCGameType.Forever: TOCFamily.Mainline,
+    TOCGameType.Camelot: TOCFamily.Mainline,
     TOCGameType.Classic: TOCFamily.Classic,
     TOCGameType.Vanilla: TOCFamily.Classic,
     TOCGameType.TBC: TOCFamily.Classic,
     TOCGameType.Wrath: TOCFamily.Classic,
+    TOCGameType.Cata: TOCFamily.Classic,
     TOCGameType.Mists: TOCFamily.Classic,
 }
 

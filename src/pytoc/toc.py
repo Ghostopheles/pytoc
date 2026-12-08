@@ -36,6 +36,10 @@ __all__ = [
     "TOCExcludeLoadEnvironment",
     "TOCExcludeLoadGameType",
     "TOCExcludeLoadTextLocale",
+    "TOCConditionKey",
+    "CONDITION_DIRECTIVES_TO_CLASS",
+    "evaluate_conditions",
+    "conditions_key",
     # directive values
     "TOCBoolType",
     "TOCIntValue",
@@ -85,15 +89,32 @@ __all__ = [
 ]
 
 
-def _build_directive_raw(raw_name: str, locale: Optional[Union[TOCTextLocale, str]], value_str: str) -> str:
+def _build_directive_raw(raw_name: str, locale: Optional[Union[TOCTextLocale, str]], value_str: str, conditions_raw: str = "") -> str:
     if locale is not None:
         loc_str = locale.name if isinstance(locale, TOCTextLocale) else str(locale)
         suffix = f"-{loc_str}"
     else:
         suffix = ""
-    if not value_str.endswith("\n"):
-        value_str = value_str + "\n"
-    return f"{PYTOC_DIRECTIVE_PREFIX} {raw_name}{suffix}: {value_str}"
+    value_str = value_str.removesuffix("\n")
+    if conditions_raw:
+        value_str = f"{value_str} {conditions_raw}"
+    return f"{PYTOC_DIRECTIVE_PREFIX} {raw_name}{suffix}: {value_str}\n"
+
+
+def _export_conditions(conditions: Optional[Iterable[TOCCondition]]) -> str:
+    return " ".join(condition.export(add_newline=False) for condition in conditions or ())
+
+
+def _rewrite_node(node: TOCDirectiveLine, value: Any, text: Optional[str] = None) -> None:
+    node.Value = value
+    node.RawText = _build_directive_raw(node.RawName, node.Locale, _value_to_str(value) if text is None else text, node.ConditionsRaw)
+
+
+def _node_selected(node: TOCDirectiveLine, key: TOCConditionKey, ctx: Optional[TOCEvaluationContext]) -> bool:
+    """With a context, selects every line whose conditions pass; without one, selects only the variant whose conditions match `key`."""
+    if ctx is not None:
+        return node.should_load(ctx)
+    return conditions_key(node.Conditions) == key
 
 
 def _value_to_str(value: Any) -> str:
@@ -261,8 +282,18 @@ class TOCFile:
             return last + 1
         return self._directive_section_end_idx()
 
-    def _make_directive_node(self, canonical: str, raw_name: str, locale: Optional[TOCTextLocale], value: Any, is_extended: bool = False) -> TOCDirectiveLine:
-        raw = _build_directive_raw(raw_name, locale, _value_to_str(value))
+    def _make_directive_node(
+        self,
+        canonical: str,
+        raw_name: str,
+        locale: Optional[TOCTextLocale],
+        value: Any,
+        is_extended: bool = False,
+        conditions: Optional[Iterable[TOCCondition]] = None,
+    ) -> TOCDirectiveLine:
+        condition_list = list(conditions) if conditions else None
+        conditions_raw = _export_conditions(condition_list)
+        raw = _build_directive_raw(raw_name, locale, _value_to_str(value), conditions_raw)
         return TOCDirectiveLine(
             LineNumber=0,
             RawText=raw,
@@ -271,14 +302,21 @@ class TOCFile:
             Locale=locale,
             Value=value,
             IsExtendedDirective=is_extended,
+            Conditions=condition_list,
+            ConditionsRaw=conditions_raw,
         )
 
     def _remove_indices(self, indices):
         for i in sorted(indices, reverse=True):
             del self._AST.Lines[i]
 
-    def _get_directive(self, spec: TOCDirectiveSpec) -> Any:
-        nodes = list(self._iter_directive_nodes(spec.Name))
+    def _get_directive(self, spec: TOCDirectiveSpec, ctx: Optional[TOCEvaluationContext] = None) -> Any:
+        """Reads a known directive. Without `ctx` only unconditional lines count; with it, every line whose conditions pass does.
+
+        Repeated lines follow the client: list directives accumulate, everything else takes the last line.
+        """
+        unconditional = conditions_key(None)
+        nodes = [(i, n) for i, n in self._iter_directive_nodes(spec.Name) if _node_selected(n, unconditional, ctx)]
         if not nodes:
             return None
 
@@ -294,7 +332,9 @@ class TOCFile:
                     text = _value_to_str(n.Value)
                 if text is not None:
                     agg.Localizations[loc] = text
-            agg.bind(self, spec.Name)
+            # a context-resolved read can mix variants, so writing back through it would be ambiguous
+            if ctx is None:
+                agg.bind(self, spec.Name)
             return agg
 
         if get_origin(spec.ValueType) is TOCListValue:
@@ -310,7 +350,7 @@ class TOCFile:
                     raws.append(str(n.Value))
             return TOCListValue[lt](", ".join(r.rstrip("\n") for r in raws), all_values)
 
-        return nodes[0][1].Value
+        return nodes[-1][1].Value
 
     def _coerce_scalar(self, spec: TOCDirectiveSpec, value: Any) -> Any:
         vt = spec.ValueType
@@ -330,8 +370,11 @@ class TOCFile:
                 return condition(frozenset(value))
         return value
 
-    def _set_directive(self, spec: TOCDirectiveSpec, value: Any):
-        existing = list(self._iter_directive_nodes(spec.Name))
+    def _set_directive(self, spec: TOCDirectiveSpec, value: Any, conditions: Optional[Iterable[TOCCondition]] = None):
+        """Writes one variant of a known directive: the lines whose conditions equal `conditions` (None meaning unconditional). Other variants are untouched."""
+        conditions = list(conditions) if conditions else None
+        key = conditions_key(conditions)
+        existing = [(i, n) for i, n in self._iter_directive_nodes(spec.Name) if _node_selected(n, key, None)]
         canonical = spec.Name
 
         if value is None:
@@ -354,11 +397,10 @@ class TOCFile:
             for loc, text in value.Localizations.items():
                 if loc in existing_by_locale:
                     for _, n in existing_by_locale[loc]:
-                        n.Value = TOCLocalizedDirectiveValue(text)
-                        n.RawText = _build_directive_raw(n.RawName, n.Locale, text)
+                        _rewrite_node(n, TOCLocalizedDirectiveValue(text), text)
                 else:
                     line_locale = None if loc == PYTOC_DEFAULT_LOCALE else loc
-                    new_node = self._make_directive_node(canonical, canonical, line_locale, TOCLocalizedDirectiveValue(text))
+                    new_node = self._make_directive_node(canonical, canonical, line_locale, TOCLocalizedDirectiveValue(text), conditions=conditions)
                     self._AST.Lines.insert(self._insertion_idx_for_directive(canonical), new_node)
 
             obsolete = []
@@ -390,26 +432,26 @@ class TOCFile:
 
             new_lv = TOCListValue[lt](", ".join(str(v) for v in converted), converted)
 
-            if existing:
-                _, first = existing[0]
-                first.Value = new_lv
-                first.RawText = _build_directive_raw(first.RawName, first.Locale, _value_to_str(new_lv))
-                self._remove_indices([i for i, _ in existing[1:]])
-            else:
-                node = self._make_directive_node(canonical, canonical, None, new_lv)
-                self._AST.Lines.insert(self._directive_section_end_idx(), node)
+            self._write_single_variant(canonical, existing, new_lv, conditions)
             return
 
-        # scalar
-        value = self._coerce_scalar(spec, value)
+        self._write_single_variant(canonical, existing, self._coerce_scalar(spec, value), conditions)
+
+    def _write_single_variant(
+        self,
+        canonical: str,
+        existing: list[tuple[int, TOCDirectiveLine]],
+        value: Any,
+        conditions: Optional[Iterable[TOCCondition]],
+    ) -> None:
+        """Rewrites the first line of a variant in place and drops its duplicates, or inserts the variant if it isn't present yet."""
         if existing:
             _, first = existing[0]
-            first.Value = value
-            first.RawText = _build_directive_raw(first.RawName, first.Locale, _value_to_str(value))
+            _rewrite_node(first, value)
             self._remove_indices([i for i, _ in existing[1:]])
-        else:
-            node = self._make_directive_node(canonical, canonical, None, value)
-            self._AST.Lines.insert(self._directive_section_end_idx(), node)
+            return
+        node = self._make_directive_node(canonical, canonical, None, value, conditions=conditions)
+        self._AST.Lines.insert(self._insertion_idx_for_directive(canonical), node)
 
     @property
     def Files(self) -> list[TOCFileEntryLine]:
@@ -421,10 +463,10 @@ class TOCFile:
 
     @property
     def ExtendedDirectives(self) -> Mapping[str, str]:
-        """Read-only snapshot of the `X-` prefixed directives. Use `set_directive` to write one."""
+        """Read-only snapshot of the unconditional `X-` prefixed directives. Use `set_directive` to write one."""
         out: dict[str, str] = {}
         for n in self._AST.Lines:
-            if isinstance(n, TOCDirectiveLine) and n.IsExtendedDirective:
+            if isinstance(n, TOCDirectiveLine) and n.IsExtendedDirective and not n.Conditions:
                 if isinstance(n.Value, TOCLocalizedDirectiveValue):
                     text = n.Value.get_translation(PYTOC_DEFAULT_LOCALE) or ""
                 else:
@@ -434,41 +476,60 @@ class TOCFile:
 
     @property
     def UnknownDirectives(self) -> Mapping[str, TOCUnkValue]:
-        """Read-only snapshot of the directives that aren't in `TOC_DIRECTIVES`. Use `set_directive` to write one."""
+        """Read-only snapshot of the unconditional directives that aren't in `TOC_DIRECTIVES`. Use `set_directive` to write one."""
         out: dict[str, TOCUnkValue] = {}
         for n in self._AST.Lines:
-            if isinstance(n, TOCDirectiveLine) and not n.IsExtendedDirective and isinstance(n.Value, TOCUnkValue):
+            if isinstance(n, TOCDirectiveLine) and not n.IsExtendedDirective and not n.Conditions and isinstance(n.Value, TOCUnkValue):
                 out.setdefault(n.CanonicalName, n.Value)
         return MappingProxyType(out)
 
-    def get_directive(self, name: str) -> Any:
-        """Reads any directive by name, including `X-` prefixed, unknown, and locale-suffixed ones. Returns None if absent."""
+    def get_directive(self, name: str, ctx: Optional[TOCEvaluationContext] = None) -> Any:
+        """Reads any directive by name, including `X-` prefixed, unknown, and locale-suffixed ones. Returns None if absent.
+
+        Without `ctx` only lines with no load conditions are read. With `ctx`, the value
+        is resolved the way the client would for that context: lines whose conditions
+        fail are skipped, list directives accumulate, and otherwise the last line wins.
+        """
         canonical, _, locale = resolve_directive_name_and_locale(name)
         spec = TOC_DIRECTIVES.get(canonical)
         if spec is not None:
             if locale is not None and spec.CanBeLocalized:
-                return self.get_translation(canonical, locale)
-            return self._get_directive(spec)
-        for _, node in self._iter_named_directive_nodes(canonical, locale):
-            return node.Value
-        return None
+                return self.get_translation(canonical, locale, ctx)
+            return self._get_directive(spec, ctx)
+        unconditional = conditions_key(None)
+        selected = [n for _, n in self._iter_named_directive_nodes(canonical, locale) if _node_selected(n, unconditional, ctx)]
+        return selected[-1].Value if selected else None
 
-    def set_directive(self, name: str, value: TOCDirectiveInput) -> None:
+    def get_directive_variants(self, name: str) -> list[TOCDirectiveLine]:
+        """Returns every line for a directive in file order, conditional ones included. Inspect each line's `Conditions` to tell them apart."""
+        canonical, _, locale = resolve_directive_name_and_locale(name)
+        spec = TOC_DIRECTIVES.get(canonical)
+        if spec is not None and not (locale is not None and spec.CanBeLocalized):
+            return [n for _, n in self._iter_directive_nodes(canonical)]
+        return [n for _, n in self._iter_named_directive_nodes(canonical, locale)]
+
+    def set_directive(self, name: str, value: TOCDirectiveInput, conditions: Optional[Iterable[TOCCondition]] = None) -> None:
         """Writes any directive by name. Accepts names that aren't valid Python identifiers, e.g. `X-Website` or `Title-deDE`.
 
         Passing None removes the directive. Known directives route through the same
         coercion as the typed attributes; everything else is written verbatim.
+
+        Only the variant whose load conditions equal `conditions` is written (None means
+        the unconditional line); lines with other conditions are left alone. A new
+        variant is inserted after the directive's existing lines.
         """
+        conditions = list(conditions) if conditions else None
         canonical, base, locale = resolve_directive_name_and_locale(name)
         spec = TOC_DIRECTIVES.get(canonical)
         if spec is not None:
             if locale is not None and spec.CanBeLocalized:
-                self.set_translation(canonical, locale, None if value is None else _value_to_str(value))
+                self.set_translation(canonical, locale, None if value is None else _value_to_str(value), conditions)
                 return
-            self._set_directive(spec, value)
+            self._set_directive(spec, value, conditions)
             return
 
-        existing = list(self._iter_named_directive_nodes(canonical, locale))
+        key = conditions_key(conditions)
+        existing = [(i, n) for i, n in self._iter_named_directive_nodes(canonical, locale) if _node_selected(n, key, None)]
         if value is None:
             self._remove_indices([i for i, _ in existing])
             return
@@ -484,41 +545,69 @@ class TOCFile:
 
         if existing:
             _, first = existing[0]
-            first.Value = parsed
-            first.RawText = _build_directive_raw(first.RawName, first.Locale, text)
+            _rewrite_node(first, parsed, text)
             self._remove_indices([i for i, _ in existing[1:]])
             return
 
-        node = self._make_directive_node(canonical, base, locale, parsed, is_extended=is_extended)
+        node = self._make_directive_node(canonical, base, locale, parsed, is_extended=is_extended, conditions=conditions)
         self._AST.Lines.insert(self._insertion_idx_for_directive(canonical), node)
 
-    def remove_directive(self, name: str) -> None:
-        """Removes a directive by name. A no-op if it isn't present."""
-        self.set_directive(name, None)
+    def remove_directive(self, name: str, conditions: Optional[Iterable[TOCCondition]] = None, all_variants: bool = False) -> None:
+        """Removes a directive by name. A no-op if it isn't present.
 
-    def get_translation(self, name: str, locale: Union[TOCTextLocale, str]) -> Optional[str]:
-        """Reads a single locale of a localizable directive. Returns None if that locale isn't set."""
+        Removes only the variant matching `conditions` (None means the unconditional
+        line), unless `all_variants` is set, in which case every line for it goes.
+        """
+        if not all_variants:
+            self.set_directive(name, None, conditions)
+            return
+        canonical, _, locale = resolve_directive_name_and_locale(name)
+        spec = TOC_DIRECTIVES.get(canonical)
+        if spec is not None and not (locale is not None and spec.CanBeLocalized):
+            self._remove_indices([i for i, _ in self._iter_directive_nodes(canonical)])
+        elif spec is not None:
+            self._remove_indices([i for i, _, node_locale in self._iter_localized_nodes(canonical) if node_locale == locale])
+        else:
+            self._remove_indices([i for i, _ in self._iter_named_directive_nodes(canonical, locale)])
+
+    def get_translation(self, name: str, locale: Union[TOCTextLocale, str], ctx: Optional[TOCEvaluationContext] = None) -> Optional[str]:
+        """Reads a single locale of a localizable directive. Returns None if that locale isn't set.
+
+        `ctx` selects lines the same way as in `get_directive`.
+        """
         key = _normalize_locale_key(locale)
         if key is None:
             raise ValueError(f"Unknown text locale: {locale!r}")
         canonical, _, _ = resolve_directive_name_and_locale(name)
-        for _, node, node_locale in self._iter_localized_nodes(canonical):
-            if node_locale != key:
-                continue
-            if isinstance(node.Value, TOCLocalizedDirectiveValue):
-                return node.Value.get_translation(PYTOC_DEFAULT_LOCALE)
-            return _value_to_str(node.Value)
-        return None
+        unconditional = conditions_key(None)
+        selected = [n for _, n, node_locale in self._iter_localized_nodes(canonical) if node_locale == key and _node_selected(n, unconditional, ctx)]
+        if not selected:
+            return None
+        node = selected[-1]
+        if isinstance(node.Value, TOCLocalizedDirectiveValue):
+            return node.Value.get_translation(PYTOC_DEFAULT_LOCALE)
+        return _value_to_str(node.Value)
 
-    def set_translation(self, name: str, locale: Union[TOCTextLocale, str], text: Optional[str]) -> None:
-        """Writes a single locale of a localizable directive, leaving the other locales alone. Passing None removes just that locale."""
+    def set_translation(
+        self,
+        name: str,
+        locale: Union[TOCTextLocale, str],
+        text: Optional[str],
+        conditions: Optional[Iterable[TOCCondition]] = None,
+    ) -> None:
+        """Writes a single locale of a localizable directive, leaving the other locales alone. Passing None removes just that locale.
+
+        Only the variant matching `conditions` is touched, as in `set_directive`.
+        """
         key = _normalize_locale_key(locale)
         if key is None:
             raise ValueError(f"Unknown text locale: {locale!r}")
 
+        conditions = list(conditions) if conditions else None
+        variant = conditions_key(conditions)
         canonical, base, _ = resolve_directive_name_and_locale(name)
         nodes = list(self._iter_localized_nodes(canonical))
-        matches = [(i, n) for i, n, node_locale in nodes if node_locale == key]
+        matches = [(i, n) for i, n, node_locale in nodes if node_locale == key and _node_selected(n, variant, None)]
 
         if text is None:
             self._remove_indices([i for i, _ in matches])
@@ -526,8 +615,7 @@ class TOCFile:
 
         if matches:
             for _, node in matches:
-                node.Value = TOCLocalizedDirectiveValue(text)
-                node.RawText = _build_directive_raw(node.RawName, node.Locale, text)
+                _rewrite_node(node, TOCLocalizedDirectiveValue(text), text)
             return
 
         # reuse a sibling's raw name so an aliased or differently-cased spelling in the source file survives
@@ -539,6 +627,7 @@ class TOCFile:
             line_locale,
             TOCLocalizedDirectiveValue(text),
             is_extended=is_extended_directive(canonical),
+            conditions=conditions,
         )
         self._AST.Lines.insert(self._insertion_idx_for_directive(canonical), node)
 
@@ -603,17 +692,20 @@ class TOCFile:
             self.OptionalDeps = new_lv
 
     def can_load_addon(self, context: TOCEvaluationContext) -> tuple[bool, TOCAddonLoadError]:
-        deps = self.Dependencies
+        deps = self.get_directive("Dependencies", context)
         if deps is not None and len(deps) > 0:
             for dep in deps:
                 if not context.is_addon_loaded(dep):
                     return False, TOCAddonLoadError.MissingDependency
 
-        if self.AllowLoad is not None and not self.AllowLoad.evaluate(context):
+        allow_load = self.get_directive("AllowLoad", context)
+        if allow_load is not None and not allow_load.evaluate(context):
             return False, TOCAddonLoadError.WrongEnvironment
-        if self.AllowLoadGameType is not None and not self.AllowLoadGameType.evaluate(context):
+        allow_load_game_type = self.get_directive("AllowLoadGameType", context)
+        if allow_load_game_type is not None and not allow_load_game_type.evaluate(context):
             return False, TOCAddonLoadError.WrongGameType
-        if self.AllowLoadTextLocale is not None and not self.AllowLoadTextLocale.evaluate(context):
+        allow_load_text_locale = self.get_directive("AllowLoadTextLocale", context)
+        if allow_load_text_locale is not None and not allow_load_text_locale.evaluate(context):
             return False, TOCAddonLoadError.WrongTextLocale
 
         return True, TOCAddonLoadError.Success

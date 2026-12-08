@@ -149,6 +149,34 @@ for file_line in toc.Files:
         print(file_line.FileEntry.resolve_path(ctx))
 ```
 
+### Conditional directives
+
+Directive lines take the same inline load conditions as file entries, so one directive can have several variants:
+
+```
+## Title: My Addon
+## Title: My Addon Forever [AllowLoadGameType forever]
+```
+
+Plain reads (`toc.Title`, `get_directive("Title")`) only see the lines **without** conditions. Pass a context to resolve the directive the way the client would: lines whose conditions fail are skipped, list directives accumulate, and otherwise the last line wins.
+
+```py
+forever = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Global, TOCTextLocale.enUS)
+
+toc.Title  # "My Addon"
+toc.get_directive("Title", forever)  # "My Addon Forever"
+toc.get_directive_variants("Title")  # every Title line; check each line's .Conditions
+```
+
+Writes target one variant, picked by its conditions (order doesn't matter). Other variants are left alone.
+
+```py
+toc.Title = "Renamed"  # only the unconditional line
+toc.set_directive("Title", "Forever Edition", conditions=[TOCAllowLoadGameType(frozenset({TOCGameType.Forever}))])
+toc.remove_directive("Title", conditions=[...])  # one variant
+toc.remove_directive("Title", all_variants=True)  # every Title line
+```
+
 ## Notes/Quirks
 
 > [!NOTE]
