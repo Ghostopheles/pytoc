@@ -1,6 +1,6 @@
 [project]
 name = "wow-pytoc"
-version = "0.8.0"
+version = "0.9.0"
 description = "A package for reading and writing World of Warcraft addon TOC files."
 authors = [
     { name="Ghostopheles", email="ghost@ghst.tools"}
