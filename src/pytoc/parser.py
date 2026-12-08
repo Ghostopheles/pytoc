@@ -258,7 +258,7 @@ def parse_condition(text: str) -> Optional[TOCCondition]:
     condition_class = CONDITION_DIRECTIVES_LOWER.get(name.lower())
 
     if condition_class:
-        return condition_class(frozenset(args))
+        return condition_class(frozenset(resolve_condition_value(condition_class, arg) for arg in args))
 
     return None
 

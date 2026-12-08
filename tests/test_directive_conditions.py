@@ -3,6 +3,7 @@ import pytest
 from pathlib import Path
 
 from pytoc import *
+from pytoc.parser import parse_file_line
 
 SOURCE = """## Interface: 120000
 ## Title: My Addon
@@ -174,3 +175,37 @@ def test_new_game_types_have_families():
     assert TOC_GAME_TYPE_TO_FAMILY[TOCGameType.Forever] == TOCFamily.Mainline
     assert TOC_GAME_TYPE_TO_FAMILY[TOCGameType.Camelot] == TOCFamily.Mainline
     assert TOC_GAME_TYPE_TO_FAMILY[TOCGameType.Cata] == TOCFamily.Classic
+
+
+@pytest.mark.parametrize(
+    "line, ctx",
+    [
+        ("A.lua [AllowLoadGameType Camelot]", TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Global, TOCTextLocale.enUS)),
+        ("A.lua [AllowLoadEnvironment glue]", TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Glue, TOCTextLocale.enUS)),
+        ("A.lua [AllowLoadTextLocale ENUS]", TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Global, TOCTextLocale.enUS)),
+    ],
+)
+def test_condition_values_are_case_insensitive(line: str, ctx: TOCEvaluationContext):
+    entry = parse_file_line(1, line).FileEntry
+    assert entry.should_load(ctx)
+    assert entry.export() == line.replace("Camelot", "camelot").replace("glue", "Glue").replace("ENUS", "enUS")
+
+
+def test_multiple_condition_blocks_on_one_line():
+    entry = parse_file_line(1, "ForeverOnly.lua [AllowLoadGameType CAMELOT][ExcludeLoadGameType Standard, classic]").FileEntry
+    assert entry.should_load(TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Global, TOCTextLocale.enUS))
+    assert not entry.should_load(STANDARD)
+
+
+def test_unknown_condition_values_are_kept_raw():
+    entry = parse_file_line(1, "A.lua [AllowLoadGameType NotAGameType]").FileEntry
+    assert entry.Conditions is not None
+    assert entry.Conditions[0].Values == frozenset({"NotAGameType"})
+
+
+def test_condition_value_case_does_not_split_variants(tmp_path: Path):
+    path = tmp_path / "Case.toc"
+    path.write_bytes(b"## Title: A [AllowLoadGameType FOREVER]\n")
+    toc = TOCFile(path)
+    toc.remove_directive("Title", conditions=forever_only())
+    assert toc.get_directive_variants("Title") == []

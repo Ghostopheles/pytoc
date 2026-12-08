@@ -1,4 +1,5 @@
-from typing import Any, Optional
+from enum import StrEnum
+from typing import Any, Optional, get_args
 from dataclasses import dataclass
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
@@ -107,6 +108,16 @@ CONDITION_DIRECTIVES_TO_CLASS = {
     "ExcludeLoadTextLocale": TOCExcludeLoadTextLocale,
 }
 CONDITION_DIRECTIVES_LOWER = {key.lower(): cls for key, cls in CONDITION_DIRECTIVES_TO_CLASS.items()}
+
+# Keyed off each class's `Values: frozenset[<Enum>]` annotation, so a new condition class needs no extra registration.
+_CONDITION_VALUE_LOOKUP: dict[type[TOCCondition], dict[str, StrEnum]] = {
+    cls: {member.value.lower(): member for member in get_args(cls.__annotations__["Values"])[0]} for cls in CONDITION_DIRECTIVES_TO_CLASS.values()
+}
+
+
+def resolve_condition_value(condition_class: type[TOCCondition], raw: str) -> Any:
+    """Case-insensitively maps `raw` to the condition's enum member; unrecognised values are kept as the raw string."""
+    return _CONDITION_VALUE_LOOKUP[condition_class].get(raw.lower(), raw)
 
 
 type TOCConditionKey = frozenset[tuple[type, frozenset[Any]]]
