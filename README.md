@@ -7,7 +7,7 @@ A Python package for reading and writing World of Warcraft addon [TOC](https://w
 ## Installation
 
 ```
-pip install wow-pytoc 
+pip install wow-pytoc
 ```
 
 ## Usage
@@ -37,8 +37,7 @@ for file_line in toc.Files:
 
 ### Writing a TOC file
 
-Assign directives directly. Every form below is type-checked - the setter accepts
-the natural Python value for each directive, and the getter returns the parsed wrapper.
+Set directives with plain Python values. Type checkers understand all of these. Reading a directive back gives you pytoc's wrapper object for it.
 
 ```py
 from pytoc import TOCFile, TOCGameType, TOCTextLocale
@@ -61,14 +60,14 @@ toc.add_dependency("totalRP3", required=False)
 toc.export("path/to/MyAddon.toc", overwrite=True)
 ```
 
-Passing `None` (or `del`) removes a directive:
+To remove a directive, set it to `None` or use `del`:
 
 ```py
 toc.LoadOnDemand = None
 del toc.SavedVariables
 ```
 
-The wrapper types still work if you want to build a value explicitly:
+You can still build the wrapper objects yourself if you want:
 
 ```py
 from pytoc import TOCListValue, TOCLocalizedDirectiveValue
@@ -79,15 +78,14 @@ toc.Title = TOCLocalizedDirectiveValue("MyAddon", {TOCTextLocale.frFR: "MonAddon
 
 ### Custom and unknown directives
 
-The game tolerates directives pytoc doesn't know about, and some external tooling
-requires them. Assigning an unrecognised attribute writes a real directive line:
+The game ignores directives it doesn't recognise, and some tools rely on custom ones. Setting an attribute pytoc doesn't know about adds that directive to the file:
 
 ```py
 toc.MyCustomThing = "value"        # -> '## MyCustomThing: value'
 print(toc.MyCustomThing)
 ```
 
-For names that aren't valid Python identifiers, use the explicit API:
+For names that can't be Python attributes, use these methods:
 
 ```py
 toc.set_directive("X-Website", "https://ghst.tools")
@@ -97,7 +95,7 @@ toc.get_directive("X-Website")
 toc.remove_directive("X-Website")
 ```
 
-Misspelling a *known* directive is rejected rather than silently written out:
+A typo in a known directive name raises an error instead of writing a bad line:
 
 ```py
 toc.interface = 110000   # AttributeError: 'interface' is not a directive; did you mean 'Interface'?
@@ -105,21 +103,20 @@ toc.interface = 110000   # AttributeError: 'interface' is not a directive; did y
 
 ### Localization
 
-`set_translation` edits one locale and leaves the rest alone. Values read back from
-a localizable directive write through, so `set_translation` on them also persists.
+`set_translation` changes one language and leaves the others alone. Calling `set_translation` on a value you read from the file (like `toc.Title`) also saves the change to the file.
 
 ```py
 toc.Title = "MyAddon"
 toc.set_translation("Title", TOCTextLocale.deDE, "MeinAddon")
-toc.Title.set_translation(TOCTextLocale.frFR, "MonAddon")   # also persists
+toc.Title.set_translation(TOCTextLocale.frFR, "MonAddon")   # also saved
 
 toc.get_translation("Title", TOCTextLocale.deDE)   # 'MeinAddon'
 toc.set_translation("Title", TOCTextLocale.deDE, None)   # removes just '## Title-deDE'
 ```
 
-### Round-trip
+### Editing an existing file
 
-Reading and exporting an existing file produces byte-identical output.
+Loading a file and saving it again gives the exact same bytes. Only the lines you change are different.
 
 ```py
 toc = TOCFile("MyAddon.toc")
@@ -128,9 +125,9 @@ toc.export("MyAddon.toc", overwrite=True)
 # Every line unchanged except ## Author:
 ```
 
-### Load condition simulation
+### Checking whether an addon would load
 
-`TOCEvaluationContext` lets you simulate whether an addon (or a specific file entry) would load under given game conditions.
+A `TOCEvaluationContext` describes a game setup: game type, environment, language and so on. Use it to check whether an addon, or a single file in it, would load in that setup.
 
 ```py
 from pytoc import (
@@ -149,35 +146,49 @@ for file_line in toc.Files:
         print(file_line.FileEntry.resolve_path(ctx))
 ```
 
-`resolve_path` expands the file path variables `[Family]`, `[Game]`, `[TextLocale]` and `[RegionalTextLocale]`. `[RegionalTextLocale]` needs a `Region` on the context; resolving it without one raises `ValueError`. Only the wiki-confirmed pairs are mapped so far (EU: enUS → enGB, ptBR → ptPT; NA: enGB → enUS, ptPT → ptBR); every other locale passes through unchanged.
+#### Path variables
+
+`resolve_path` fills in the variables `[Family]`, `[Game]`, `[TextLocale]` and `[RegionalTextLocale]` in a file path.
+
+`[RegionalTextLocale]` needs a `Region` on the context, or it raises `ValueError`. Only these swaps are mapped so far (confirmed on the wiki); every other locale stays the same:
+
+- EU: enUS → enGB, ptBR → ptPT
+- NA: enGB → enUS, ptPT → ptBR
 
 ```py
+from pytoc import TOCFileEntry, TOCRegion
+
 ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS, Region=TOCRegion.EU)
 TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)  # "Locales/enGB.lua"
 ```
 
-Variables are only expanded in file entries. In directive lines they are not expanded and stay in the value as literal text (`## Title: [Family] Addon` reads as `[Family] Addon`).
+Variables are only filled in for file paths. In directive lines they stay as plain text (`## Title: [Family] Addon` reads as `[Family] Addon`).
 
-`[Bootstrap]` is accepted on file entries and directive lines. It takes no arguments and always passes, so it never changes whether something loads.
+#### Conditions
 
-`[LoadIntoEnvironment global|secure]` (`TOCLoadIntoEnvironment`, values from `TOCAddonEnvironment`) names the addon environment a file is loaded into. Like `[Bootstrap]` it always passes evaluation; read its `Values` from the entry's `Conditions` to see where the file goes.
+- `[Bootstrap]` can go on file entries and directive lines. It takes no values and never stops anything from loading.
+- `[LoadIntoEnvironment global|secure]` (`TOCLoadIntoEnvironment`) says which addon environment a file loads into. It also never stops anything from loading. To see the environment, read its `Values` from the entry's `Conditions`.
+- Condition values are case-insensitive and can be separated by commas, spaces or both. `[AllowLoadGameType wrath cata mists]` and `[AllowLoadGameType wrath, cata, mists]` mean the same thing. The same goes for the `AllowLoad*` directives.
 
-Condition values are case-insensitive and may be separated by commas, whitespace or both (`[AllowLoadGameType wrath cata mists]` and `[AllowLoadGameType wrath, cata, mists]` are the same). The same applies to the `AllowLoad*` directives. `AllowLoad`/`ExcludeLoad` take a `TOCEnvironment` (`Game`, `Glue`, `Both`), checked against the context's `Environment`. `AllowLoadEnvironment`/`ExcludeLoadEnvironment` take a `TOCAddonEnvironment` (`Global`, `Secure`), checked against the context's `AddonEnvironment`, which defaults to `Global`:
+There are two different environment settings, so don't mix them up:
+
+- `AllowLoad` / `ExcludeLoad` take a `TOCEnvironment` (`Game`, `Glue`, `Both`) and are checked against the context's `Environment`.
+- `AllowLoadEnvironment` / `ExcludeLoadEnvironment` take a `TOCAddonEnvironment` (`Global`, `Secure`) and are checked against the context's `AddonEnvironment`, which defaults to `Global`:
 
 ```py
 ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=TOCAddonEnvironment.Secure)
 ```
 
-### Conditional directives
+### Directives with conditions
 
-Directive lines take the same inline load conditions as file entries, so one directive can have several variants:
+Directive lines can have load conditions too, so one directive can appear on several lines with different conditions:
 
 ```
 ## Title: My Addon
 ## Title: My Addon Forever [AllowLoadGameType forever]
 ```
 
-Plain reads (`toc.Title`, `get_directive("Title")`) only see the lines **without** conditions. Pass a context to resolve the directive the way the client would: lines whose conditions fail are skipped, list directives accumulate, and otherwise the last line wins.
+A plain read (`toc.Title`, `get_directive("Title")`) only sees lines **without** conditions. To get the value the game would use, pass a context. Lines whose conditions don't match are skipped. For list directives, the remaining values are combined. For everything else, the last matching line wins.
 
 ```py
 forever = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Game, TOCTextLocale.enUS)
@@ -187,7 +198,7 @@ toc.get_directive("Title", forever)  # "My Addon Forever"
 toc.get_directive_variants("Title")  # every Title line; check each line's .Conditions
 ```
 
-Writes target one variant, picked by its conditions (order doesn't matter). Other variants are left alone.
+A write changes one line, picked by its conditions (their order doesn't matter). Other lines for the same directive are left alone.
 
 ```py
 toc.Title = "Renamed"  # only the unconditional line
@@ -196,18 +207,19 @@ toc.remove_directive("Title", conditions=[...])  # one variant
 toc.remove_directive("Title", all_variants=True)  # every Title line
 ```
 
-## Notes/Quirks
+## Notes
 
 > [!NOTE]
-> - `Dependencies` and `OptionalDeps` are `TOCListValue[str]`; use `add_dependency(name, required=True/False)` to append safely. `Dependencies` is also read from `RequiredDeps`, `RequiredDep` and any directive starting with `Dep` or `RequiredDep`; `OptionalDeps` from any directive starting with `OptionalDep`.
-> - `X-` prefixed fields are readable via `toc.ExtendedDirectives`, and unrecognised ones (non-`X-`, not in the known list) via `toc.UnknownDirectives`. Both are read-only snapshots - write with `set_directive`.
-> - Unrecognised directives **are** preserved and exported; they round-trip like any other line.
-> - Multiple occurrences of the same directive are merged - last value wins for scalars, values are combined for list fields.
-> - Comments and blank lines are preserved on round-trip.
-> - Directive attributes are descriptors, so a type checker won't narrow them across a `is not None` check (each access re-reads the file). Bind to a local first:
+> - `Dependencies` and `OptionalDeps` are lists. Use `add_dependency(name, required=True/False)` to add to them.
+> - `Dependencies` also picks up `RequiredDeps`, `RequiredDep` and any directive starting with `Dep` or `RequiredDep`. `OptionalDeps` picks up any directive starting with `OptionalDep`.
+> - `X-` directives are in `toc.ExtendedDirectives`. Other directives pytoc doesn't know are in `toc.UnknownDirectives`. Both are read-only; use `set_directive` to change them.
+> - Unknown directives are kept and saved like any other line.
+> - If a directive appears more than once, list directives combine all values and other directives use the last one.
+> - Comments and blank lines are kept when saving.
+> - Each time you access a directive attribute, it is read from the file again. Because of that, a type checker won't remember an `is not None` check. Save it to a variable first:
 >   ```py
 >   title = toc.Title
 >   if title is not None:
 >       print(title.get_translation(TOCTextLocale.deDE))
 >   ```
-> - Because arbitrary directives are assignable, a type checker cannot flag a typo'd attribute name. Typos that resemble a known directive are caught at runtime instead.
+> - Since any attribute name can be set, a type checker can't catch typos in directive names. pytoc catches typos that look like a known directive name when the code runs.
