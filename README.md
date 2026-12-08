@@ -138,7 +138,7 @@ from pytoc import (
     TOCGameType, TOCEnvironment, TOCTextLocale,
 )
 
-ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
 
 toc = TOCFile("MyAddon.toc")
 can_load, err = toc.can_load_addon(ctx)
@@ -152,13 +152,21 @@ for file_line in toc.Files:
 `resolve_path` expands the file path variables `[Family]`, `[Game]`, `[TextLocale]` and `[RegionalTextLocale]`. `[RegionalTextLocale]` needs a `Region` on the context; resolving it without one raises `ValueError`. Only the wiki-confirmed pairs are mapped so far (EU: enUS → enGB, ptBR → ptPT; NA: enGB → enUS, ptPT → ptBR); every other locale passes through unchanged.
 
 ```py
-ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS, Region=TOCRegion.EU)
+ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS, Region=TOCRegion.EU)
 TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)  # "Locales/enGB.lua"
 ```
 
 Variables are only expanded in file entries. In directive lines they are not expanded and stay in the value as literal text (`## Title: [Family] Addon` reads as `[Family] Addon`).
 
 `[Bootstrap]` is accepted on file entries and directive lines. It takes no arguments and always passes, so it never changes whether something loads.
+
+`[LoadIntoEnvironment global|secure]` (`TOCLoadIntoEnvironment`, values from `TOCAddonEnvironment`) names the addon environment a file is loaded into. Like `[Bootstrap]` it always passes evaluation; read its `Values` from the entry's `Conditions` to see where the file goes.
+
+Condition values are case-insensitive and may be separated by commas, whitespace or both (`[AllowLoadGameType wrath cata mists]` and `[AllowLoadGameType wrath, cata, mists]` are the same). The same applies to the `AllowLoad*` directives. `AllowLoad`/`ExcludeLoad` take a `TOCEnvironment` (`Game`, `Glue`, `Both`), checked against the context's `Environment`. `AllowLoadEnvironment`/`ExcludeLoadEnvironment` take a `TOCAddonEnvironment` (`Global`, `Secure`), checked against the context's `AddonEnvironment`, which defaults to `Global`:
+
+```py
+ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=TOCAddonEnvironment.Secure)
+```
 
 ### Conditional directives
 
@@ -172,7 +180,7 @@ Directive lines take the same inline load conditions as file entries, so one dir
 Plain reads (`toc.Title`, `get_directive("Title")`) only see the lines **without** conditions. Pass a context to resolve the directive the way the client would: lines whose conditions fail are skipped, list directives accumulate, and otherwise the last line wins.
 
 ```py
-forever = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Global, TOCTextLocale.enUS)
+forever = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Game, TOCTextLocale.enUS)
 
 toc.Title  # "My Addon"
 toc.get_directive("Title", forever)  # "My Addon Forever"
@@ -191,7 +199,7 @@ toc.remove_directive("Title", all_variants=True)  # every Title line
 ## Notes/Quirks
 
 > [!NOTE]
-> - `Dependencies` and `OptionalDeps` are `TOCListValue[str]`; use `add_dependency(name, required=True/False)` to append safely.
+> - `Dependencies` and `OptionalDeps` are `TOCListValue[str]`; use `add_dependency(name, required=True/False)` to append safely. `Dependencies` is also read from `RequiredDeps`, `RequiredDep` and any directive starting with `Dep` or `RequiredDep`; `OptionalDeps` from any directive starting with `OptionalDep`.
 > - `X-` prefixed fields are readable via `toc.ExtendedDirectives`, and unrecognised ones (non-`X-`, not in the known list) via `toc.UnknownDirectives`. Both are read-only snapshots - write with `set_directive`.
 > - Unrecognised directives **are** preserved and exported; they round-trip like any other line.
 > - Multiple occurrences of the same directive are merged - last value wins for scalars, values are combined for list fields.

@@ -1,3 +1,5 @@
+import re
+
 from enum import StrEnum
 from typing import Any, Optional, get_args
 from dataclasses import dataclass
@@ -36,11 +38,11 @@ class TOCAllowLoad(TOCCondition):
 
 @dataclass(frozen=True)
 class TOCAllowLoadEnvironment(TOCCondition):
-    Values: frozenset[TOCEnvironment]
+    Values: frozenset[TOCAddonEnvironment]
     ExportName: str = "AllowLoadEnvironment"
 
     def evaluate(self, ctx: TOCEvaluationContext) -> bool:
-        return ctx.Environment in self.Values or TOCEnvironment.Both in self.Values
+        return ctx.AddonEnvironment in self.Values
 
 
 @dataclass(frozen=True)
@@ -75,11 +77,11 @@ class TOCExcludeLoad(TOCCondition):
 
 @dataclass(frozen=True)
 class TOCExcludeLoadEnvironment(TOCCondition):
-    Values: frozenset[TOCEnvironment]
+    Values: frozenset[TOCAddonEnvironment]
     ExportName: str = "ExcludeLoadEnvironment"
 
     def evaluate(self, ctx: TOCEvaluationContext) -> bool:
-        return ctx.Environment not in self.Values and TOCEnvironment.Both not in self.Values
+        return ctx.AddonEnvironment not in self.Values
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,16 @@ class TOCBootstrap(TOCCondition):
         return True
 
 
+# picks which addon environment a file is loaded into rather than whether it loads, so it always passes
+@dataclass(frozen=True)
+class TOCLoadIntoEnvironment(TOCCondition):
+    Values: frozenset[TOCAddonEnvironment]
+    ExportName: str = "LoadIntoEnvironment"
+
+    def evaluate(self, ctx: TOCEvaluationContext) -> bool:
+        return True
+
+
 CONDITION_DIRECTIVES_TO_CLASS = {
     "AllowLoad": TOCAllowLoad,
     "AllowLoadGameType": TOCAllowLoadGameType,
@@ -120,6 +132,7 @@ CONDITION_DIRECTIVES_TO_CLASS = {
     "ExcludeLoadEnvironment": TOCExcludeLoadEnvironment,
     "ExcludeLoadTextLocale": TOCExcludeLoadTextLocale,
     "Bootstrap": TOCBootstrap,
+    "LoadIntoEnvironment": TOCLoadIntoEnvironment,
 }
 CONDITION_DIRECTIVES_LOWER = {key.lower(): cls for key, cls in CONDITION_DIRECTIVES_TO_CLASS.items()}
 
@@ -138,6 +151,11 @@ _CONDITION_VALUE_LOOKUP: dict[type[TOCCondition], dict[str, StrEnum]] = {cls: _v
 def resolve_condition_value(condition_class: type[TOCCondition], raw: str) -> Any:
     """Case-insensitively maps `raw` to the condition's enum member; unrecognised values are kept as the raw string."""
     return _CONDITION_VALUE_LOOKUP[condition_class].get(raw.lower(), raw)
+
+
+def split_condition_values(text: str) -> list[str]:
+    """Splits a condition's value list. Commas and whitespace both separate values, as Blizzard's own TOCs use both."""
+    return [v for v in re.split(r"[\s,]+", text) if v]
 
 
 type TOCConditionKey = frozenset[tuple[type, frozenset[Any]]]

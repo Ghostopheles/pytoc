@@ -22,9 +22,9 @@ SOURCE = """## Interface: 120000
 Main.lua
 """
 
-FOREVER = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Global, TOCTextLocale.enUS)
-STANDARD = TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Global, TOCTextLocale.enUS)
-VANILLA = TOCEvaluationContext(TOCGameType.Vanilla, TOCEnvironment.Global, TOCTextLocale.deDE)
+FOREVER = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Game, TOCTextLocale.enUS)
+STANDARD = TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS)
+VANILLA = TOCEvaluationContext(TOCGameType.Vanilla, TOCEnvironment.Game, TOCTextLocale.deDE)
 
 
 def forever_only() -> list[TOCCondition]:
@@ -105,12 +105,12 @@ def test_directive_condition_values_are_split(toc: TOCFile):
 
 
 def test_can_load_addon_uses_conditional_dependencies(toc: TOCFile):
-    ctx = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Forever, TOCEnvironment.Game, TOCTextLocale.enUS)
     ctx.load_addon("Base")
     assert toc.can_load_addon(ctx) == (True, TOCAddonLoadError.Success)
 
     toc.AllowLoadGameType = [TOCGameType.Forever, TOCGameType.Vanilla]
-    vanilla = TOCEvaluationContext(TOCGameType.Vanilla, TOCEnvironment.Global, TOCTextLocale.enUS)
+    vanilla = TOCEvaluationContext(TOCGameType.Vanilla, TOCEnvironment.Game, TOCTextLocale.enUS)
     vanilla.load_addon("Base")
     assert toc.can_load_addon(vanilla) == (False, TOCAddonLoadError.MissingDependency)
     vanilla.load_addon("ClassicLib")
@@ -180,21 +180,94 @@ def test_new_game_types_have_families():
 @pytest.mark.parametrize(
     "line, ctx",
     [
-        ("A.lua [AllowLoadGameType Camelot]", TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Global, TOCTextLocale.enUS)),
-        ("A.lua [AllowLoadEnvironment glue]", TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Glue, TOCTextLocale.enUS)),
-        ("A.lua [AllowLoadTextLocale ENUS]", TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Global, TOCTextLocale.enUS)),
+        ("A.lua [AllowLoadGameType Camelot]", TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Game, TOCTextLocale.enUS)),
+        (
+            "A.lua [AllowLoadEnvironment secure]",
+            TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=TOCAddonEnvironment.Secure),
+        ),
+        ("A.lua [AllowLoadTextLocale ENUS]", TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS)),
     ],
 )
 def test_condition_values_are_case_insensitive(line: str, ctx: TOCEvaluationContext):
     entry = parse_file_line(1, line).FileEntry
     assert entry.should_load(ctx)
-    assert entry.export() == line.replace("Camelot", "camelot").replace("glue", "Glue").replace("ENUS", "enUS")
+    assert entry.export() == line.replace("Camelot", "camelot").replace("secure", "Secure").replace("ENUS", "enUS")
 
 
 def test_multiple_condition_blocks_on_one_line():
     entry = parse_file_line(1, "ForeverOnly.lua [AllowLoadGameType CAMELOT][ExcludeLoadGameType Standard, classic]").FileEntry
-    assert entry.should_load(TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Global, TOCTextLocale.enUS))
+    assert entry.should_load(TOCEvaluationContext(TOCGameType.Camelot, TOCEnvironment.Game, TOCTextLocale.enUS))
     assert not entry.should_load(STANDARD)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "A.lua [AllowLoadGameType wrath cata mists]",
+        "A.lua [AllowLoadGameType wrath, cata mists]",
+        "A.lua [AllowLoadGameType wrath,cata,  mists]",
+    ],
+)
+def test_condition_values_split_on_commas_and_whitespace(line: str):
+    entry = parse_file_line(1, line).FileEntry
+    assert entry.Conditions == [TOCAllowLoadGameType(frozenset({TOCGameType.Wrath, TOCGameType.Cata, TOCGameType.Mists}))]
+
+
+def test_directive_condition_values_split_and_resolve(tmp_path: Path):
+    path = tmp_path / "Split.toc"
+    path.write_bytes(b"## AllowLoadGameType: Vanilla tbc, MAINLINE\n")
+    toc = TOCFile(path)
+    assert toc.AllowLoadGameType is not None
+    assert toc.AllowLoadGameType.Values == frozenset({TOCGameType.Vanilla, TOCGameType.TBC, TOCGameType.Mainline})
+    assert all(isinstance(v, TOCGameType) for v in toc.AllowLoadGameType.Values)
+
+
+@pytest.mark.parametrize("source", [b"## AllowLoad: Game\n", b"## AllowLoad: game\n", b"## Title: A [AllowLoad game]\n"])
+def test_game_environment_values(source: bytes, tmp_path: Path):
+    path = tmp_path / "Game.toc"
+    path.write_bytes(source)
+    toc = TOCFile(path)
+    node = toc._AST.Lines[0]
+    condition = node.Conditions[0] if node.Conditions else node.Value
+    assert condition.Values == frozenset({TOCEnvironment.Game})
+    assert condition.evaluate(STANDARD)
+    assert not condition.evaluate(TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Glue, TOCTextLocale.enUS))
+    out = tmp_path / "Out.toc"
+    toc.export(out)
+    assert out.read_bytes() == source
+
+
+def test_global_is_not_a_game_environment(tmp_path: Path):
+    path = tmp_path / "Global.toc"
+    path.write_bytes(b"## AllowLoad: Global\n")
+    assert TOCFile(path).AllowLoad == TOCAllowLoad(frozenset({"Global"}))
+
+
+@pytest.mark.parametrize(
+    "line, values",
+    [
+        ("A.lua [AllowLoadEnvironment Global]", {TOCAddonEnvironment.Global}),
+        ("A.lua [AllowLoadEnvironment global, SECURE]", {TOCAddonEnvironment.Global, TOCAddonEnvironment.Secure}),
+    ],
+)
+def test_allow_load_environment_uses_addon_environment(line: str, values: set[TOCAddonEnvironment]):
+    entry = parse_file_line(1, line).FileEntry
+    assert entry.Conditions == [TOCAllowLoadEnvironment(frozenset(values))]
+    for env in TOCAddonEnvironment:
+        ctx = TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=env)
+        assert entry.should_load(ctx) == (env in values)
+
+
+def test_exclude_load_environment_uses_addon_environment():
+    entry = parse_file_line(1, "A.lua [ExcludeLoadEnvironment Secure]").FileEntry
+    assert entry.should_load(STANDARD)
+    assert not entry.should_load(
+        TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=TOCAddonEnvironment.Secure)
+    )
+
+
+def test_evaluation_context_defaults_to_global_addon_environment():
+    assert STANDARD.AddonEnvironment is TOCAddonEnvironment.Global
 
 
 def test_unknown_condition_values_are_kept_raw():
@@ -255,3 +328,22 @@ def test_bootstrap_directive_is_a_variant(bootstrap_path: Path):
 def test_bootstrap_export_has_no_arguments():
     assert TOCBootstrap().export(add_newline=False) == "[Bootstrap]"
     assert parse_file_line(1, "Core.lua [Bootstrap]").FileEntry.export() == "Core.lua [Bootstrap]"
+
+
+@pytest.mark.parametrize("value, env", [("global", TOCAddonEnvironment.Global), ("Secure", TOCAddonEnvironment.Secure)])
+def test_load_into_environment_parses_and_never_gates(value: str, env: TOCAddonEnvironment):
+    entry = parse_file_line(1, f"Init.lua\t\t[AllowLoadGameType standard] [LoadIntoEnvironment {value}]").FileEntry
+    assert entry.Conditions == [TOCAllowLoadGameType(frozenset({TOCGameType.Standard})), TOCLoadIntoEnvironment(frozenset({env}))]
+    for addon_env in TOCAddonEnvironment:
+        assert entry.should_load(TOCEvaluationContext(TOCGameType.Standard, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=addon_env))
+    assert not entry.should_load(FOREVER)
+    assert entry.export() == f"Init.lua [AllowLoadGameType standard] [LoadIntoEnvironment {env}]"
+
+
+def test_load_into_environment_round_trip_is_byte_exact(tmp_path: Path):
+    source = b"## Interface: 120000\n\nRestricted.lua [LoadIntoEnvironment secure]\n"
+    path = tmp_path / "LoadInto.toc"
+    path.write_bytes(source)
+    out = tmp_path / "Out.toc"
+    TOCFile(path).export(out)
+    assert out.read_bytes() == source

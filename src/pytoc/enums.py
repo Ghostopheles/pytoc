@@ -18,9 +18,14 @@ class TOCGameType(StrEnum):
 
 
 class TOCEnvironment(StrEnum):
-    Global = "Global"
+    Game = "Game"
     Glue = "Glue"
     Both = "Both"
+
+
+class TOCAddonEnvironment(StrEnum):
+    Global = "Global"
+    Secure = "Secure"
 
 
 class TOCFamily(StrEnum):

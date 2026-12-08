@@ -9,6 +9,7 @@ from pytoc import (
     TOCEvaluationContext,
     TOCGameType,
     TOCEnvironment,
+    TOCAddonEnvironment,
     TOCTextLocale,
     TOCFamily,
     TOCAddonLoadError,
@@ -39,47 +40,47 @@ from pytoc.directives import TOCBoolType, TOCIntValue, TOCLocalizedDirectiveValu
 
 class TestExcludeLoad:
     def test_excludeload_blocks_matching_env(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
-        cond = TOCExcludeLoad(frozenset({TOCEnvironment.Global}))
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
+        cond = TOCExcludeLoad(frozenset({TOCEnvironment.Game}))
         assert not cond.evaluate(ctx)
 
     def test_excludeload_allows_nonmatching_env(self):
         ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Glue, TOCTextLocale.enUS)
-        cond = TOCExcludeLoad(frozenset({TOCEnvironment.Global}))
+        cond = TOCExcludeLoad(frozenset({TOCEnvironment.Game}))
         assert cond.evaluate(ctx)
 
     def test_excludeload_blocks_when_both_in_values(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         cond = TOCExcludeLoad(frozenset({TOCEnvironment.Both}))
         assert not cond.evaluate(ctx)
 
     def test_excludeloadenvironment_blocks_matching_env(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Glue, TOCTextLocale.enUS)
-        cond = TOCExcludeLoadEnvironment(frozenset({TOCEnvironment.Glue}))
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS, AddonEnvironment=TOCAddonEnvironment.Secure)
+        cond = TOCExcludeLoadEnvironment(frozenset({TOCAddonEnvironment.Secure}))
         assert not cond.evaluate(ctx)
 
     def test_excludeloadenvironment_allows_nonmatching_env(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
-        cond = TOCExcludeLoadEnvironment(frozenset({TOCEnvironment.Glue}))
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
+        cond = TOCExcludeLoadEnvironment(frozenset({TOCAddonEnvironment.Secure}))
         assert cond.evaluate(ctx)
 
     def test_excludeloadgametype_blocks_matching(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         cond = TOCExcludeLoadGameType(frozenset({TOCGameType.Mainline}))
         assert not cond.evaluate(ctx)
 
     def test_excludeloadgametype_allows_nonmatching(self):
-        ctx = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Game, TOCTextLocale.enUS)
         cond = TOCExcludeLoadGameType(frozenset({TOCGameType.Mainline}))
         assert cond.evaluate(ctx)
 
     def test_excludeloadtextlocale_blocks_matching(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.deDE)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.deDE)
         cond = TOCExcludeLoadTextLocale(frozenset({TOCTextLocale.deDE}))
         assert not cond.evaluate(ctx)
 
     def test_excludeloadtextlocale_allows_nonmatching(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         cond = TOCExcludeLoadTextLocale(frozenset({TOCTextLocale.deDE}))
         assert cond.evaluate(ctx)
 
@@ -93,13 +94,13 @@ class TestCanLoadAddonErrorPaths:
     def test_wrong_environment(self):
         ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Glue, TOCTextLocale.enUS)
         toc = TOCFile()
-        toc.AllowLoad = TOCAllowLoad(frozenset({TOCEnvironment.Global}))
+        toc.AllowLoad = TOCAllowLoad(frozenset({TOCEnvironment.Game}))
         can_load, err = toc.can_load_addon(ctx)
         assert not can_load
         assert err == TOCAddonLoadError.WrongEnvironment
 
     def test_wrong_text_locale(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.frFR)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.frFR)
         toc = TOCFile()
         toc.AllowLoadTextLocale = TOCAllowLoadTextLocale(frozenset({TOCTextLocale.enUS}))
         can_load, err = toc.can_load_addon(ctx)
@@ -107,9 +108,9 @@ class TestCanLoadAddonErrorPaths:
         assert err == TOCAddonLoadError.WrongTextLocale
 
     def test_success_with_all_conditions_met(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         toc = TOCFile()
-        toc.AllowLoad = TOCAllowLoad(frozenset({TOCEnvironment.Global}))
+        toc.AllowLoad = TOCAllowLoad(frozenset({TOCEnvironment.Game}))
         toc.AllowLoadGameType = TOCAllowLoadGameType(frozenset({TOCGameType.Mainline}))
         toc.AllowLoadTextLocale = TOCAllowLoadTextLocale(frozenset({TOCTextLocale.enUS}))
         can_load, err = toc.can_load_addon(ctx)
@@ -308,10 +309,22 @@ class TestParserEdgeCases:
 
         assert isinstance(node.Value, TOCUnkValue)
 
-    def test_alias_directive_resolves_to_canonical(self):
-        line = "## RequiredDeps: LibFoo\n"
-        node = parse_directive_line(0, line)
-        assert node.CanonicalName == "Dependencies"
+    @pytest.mark.parametrize(
+        "name, canonical",
+        [
+            ("RequiredDeps", "Dependencies"),
+            ("RequiredDep", "Dependencies"),
+            ("RequiredDependencies", "Dependencies"),
+            ("Dep", "Dependencies"),
+            ("OptionalDeps", "OptionalDeps"),
+            ("OptionalDep", "OptionalDeps"),
+            ("OptionalDependencies", "OptionalDeps"),
+        ],
+    )
+    def test_alias_directive_resolves_to_canonical(self, name: str, canonical: str):
+        node = parse_directive_line(0, f"## {name}: LibFoo\n")
+        assert node.CanonicalName == canonical
+        assert node.Value.Value == ["LibFoo"]
 
     def test_empty_file_produces_empty_ast(self):
         ast = TOCAST.from_lines([])
@@ -434,14 +447,14 @@ class TestDirectiveTypeMethods:
 
 class TestErrorPaths:
     def test_resolve_path_unknown_variable(self):
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         entry = TOCFileEntry("[Unknown]/file.lua")
         with pytest.raises(KeyError, match="Unknown"):
             entry.resolve_path(ctx)
 
     def test_family_unknown_gametype(self):
         # Create a context then monkey-patch GameType to something not in the mapping
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         ctx.GameType = "completely_fake_game_type"
         with pytest.raises(KeyError):
             _ = ctx.Family
@@ -531,30 +544,30 @@ class TestCoerceScalar:
     def test_condition_directive_set_from_frozenset(self):
         toc = TOCFile()
         toc.AllowLoadGameType = frozenset({TOCGameType.Mainline})
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         can_load, _ = toc.can_load_addon(ctx)
         assert can_load
 
     def test_condition_directive_set_from_frozenset_blocks_wrong(self):
         toc = TOCFile()
         toc.AllowLoadGameType = frozenset({TOCGameType.Mainline})
-        ctx = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Game, TOCTextLocale.enUS)
         can_load, err = toc.can_load_addon(ctx)
         assert not can_load
         assert err == TOCAddonLoadError.WrongGameType
 
     def test_condition_directive_set_from_set(self):
         toc = TOCFile()
-        toc.AllowLoad = {TOCEnvironment.Global}
-        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+        toc.AllowLoad = {TOCEnvironment.Game}
+        ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
         can_load, _ = toc.can_load_addon(ctx)
         assert can_load
 
     def test_condition_directive_set_from_list(self):
         toc = TOCFile()
         toc.AllowLoadGameType = [TOCGameType.Mainline, TOCGameType.Classic]
-        ctx_main = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
-        ctx_classic = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Global, TOCTextLocale.enUS)
+        ctx_main = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
+        ctx_classic = TOCEvaluationContext(TOCGameType.Classic, TOCEnvironment.Game, TOCTextLocale.enUS)
         assert toc.can_load_addon(ctx_main)[0]
         assert toc.can_load_addon(ctx_classic)[0]
 

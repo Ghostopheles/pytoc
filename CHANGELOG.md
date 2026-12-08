@@ -18,8 +18,14 @@
 - `TOCCondition.export` sorts its values, so exported condition text is deterministic.
 - Added the `forever`, `camelot` and `cata` game types.
 - Added the argumentless `[Bootstrap]` condition (`TOCBootstrap`). It is parsed and round-tripped, and always passes evaluation.
+- Added the `[LoadIntoEnvironment global|secure]` file condition (`TOCLoadIntoEnvironment`). It always passes evaluation.
+- Added `TOCAddonEnvironment` (`Global`, `Secure`) and `TOCEvaluationContext.AddonEnvironment` (default `Global`). `AllowLoadEnvironment` / `ExcludeLoadEnvironment` now take `TOCAddonEnvironment` values and evaluate against it.
+- `RequiredDep*` directives are read as `Dependencies`, and `OptionalDep*` as `OptionalDeps`.
+- Condition values may be separated by whitespace as well as commas, and `AllowLoad*` directive values now resolve to their enums (previously kept as raw strings).
 
 **Breaking:** `TOCFile` no longer uses a metaclass, and `_DirectiveDescriptor` / `_TOCFileMeta` are gone. Assigning an unknown attribute now mutates the file rather than the instance.
+
+**Breaking:** `TOCEnvironment.Global` is renamed to `TOCEnvironment.Game`, matching the client's `AllowLoad` values (`Game`, `Glue`, `Both`).
 
 # 0.8.0
 

@@ -150,11 +150,8 @@ def parse_typed_value(raw_value: str, spec: TOCDirectiveSpec):
         return TOCEnumValue[enum_type](raw_value, enum_type[raw_value.strip()])
 
     if _type in CONDITION_DIRECTIVES_TO_CLASS.values():
-        if isinstance(raw_value, str):
-            values = frozenset(v.strip() for v in raw_value.split(",") if v.strip())
-        else:
-            values = frozenset(raw_value)
-        return _type(values)
+        items = split_condition_values(raw_value) if isinstance(raw_value, str) else raw_value
+        return _type(frozenset(resolve_condition_value(_type, v) if isinstance(v, str) else v for v in items))
 
     if not isinstance(raw_value, _type):
         return _type(raw_value)
@@ -253,7 +250,7 @@ def parse_condition(text: str) -> Optional[TOCCondition]:
     args = []
 
     if rest:
-        args = [a.strip() for a in rest[0].split(",") if a.strip()]
+        args = split_condition_values(rest[0])
 
     condition_class = CONDITION_DIRECTIVES_LOWER.get(name.lower())
 

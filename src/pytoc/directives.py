@@ -223,13 +223,15 @@ TOC_DIRECTIVES: dict[str, TOCDirectiveSpec] = {
     "Dependencies": TOCDirectiveSpec(
         Name="Dependencies",
         ValueType=TOCListValue[str],
-        Aliases=("RequiredDeps",),
-        AliasFunc=lambda name: name.lower().startswith("dep"),
+        Aliases=("RequiredDeps", "RequiredDep"),
+        AliasFunc=lambda name: name.lower().startswith(("dep", "requireddep")),
         AllowDuplicates=True,
     ),
     "OptionalDeps": TOCDirectiveSpec(
         Name="OptionalDeps",
         ValueType=TOCListValue[str],
+        Aliases=("OptionalDep",),
+        AliasFunc=lambda name: name.lower().startswith("optionaldep"),
     ),
     "DefaultState": TOCDirectiveSpec(
         Name="DefaultState",

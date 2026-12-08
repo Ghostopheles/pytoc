@@ -12,7 +12,7 @@
 
 ## UseSecureEnvironment: 1
 
-## AllowLoad: Global
+## AllowLoad: Game
 ## AllowLoadGameType: wowhack
 
 ## RequiredDeps: Blackjack,  Advanced_Scrolling_Combat_Text

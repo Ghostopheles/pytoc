@@ -4,6 +4,7 @@ import pytest
 from pathlib import Path
 
 from pytoc import *
+from pytoc.parser import parse_condition, split_file_path_and_conditions
 
 WORKING_DIRECTORY = Path(__file__).resolve().parent
 
@@ -161,7 +162,7 @@ def test_read_export():
 
 
 def test_addon_loading():
-    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Game, TOCTextLocale.enUS)
     assert ctx.LoadedAddons == {}
 
     addon_name = "Dragon"
@@ -175,7 +176,7 @@ def test_addon_loading():
 
 
 def test_ctx_family():
-    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Game, TOCTextLocale.enUS)
     assert ctx.Family == TOCFamily.Mainline
 
     ctx.GameType = TOCGameType.Mists
@@ -193,7 +194,7 @@ def discover_toc_files(path: Path) -> list[Path]:
     return toc_files
 
 
-def test_blizzard_ui_conformance():
+def test_blizzard_ui_conformance(tmp_path: Path):
     ui_source_path = Path("wow-ui-source") / "Interface"
     if not ui_source_path.exists():
         env_path = os.getenv("WOW_UI_SOURCE_PATH")
@@ -205,20 +206,44 @@ def test_blizzard_ui_conformance():
         pytest.skip(f"UI source path does not exist: {ui_source_path}")
 
     failures = []
+    out = tmp_path / "RoundTrip.toc"
 
-    # collect all the toc files
     toc_files = discover_toc_files(ui_source_path)
+    assert toc_files, f"no TOC files found under {ui_source_path}"
     for file in toc_files:
         try:
-            TOCFile(file)
+            toc = TOCFile(file)
         except Exception as e:
             failures.append((file, e))
+            continue
+
+        toc.export(out, overwrite=True)
+        if out.read_bytes() != file.read_bytes():
+            failures.append((file, "round-trip output differs from source"))
+
+        for node in toc._AST.Lines:
+            if isinstance(node, TOCDirectiveLine):
+                conditions = list(node.Conditions or [])
+                if isinstance(node.Value, TOCCondition):
+                    conditions.append(node.Value)
+            elif isinstance(node, TOCFileEntryLine):
+                conditions = node.FileEntry.Conditions or []
+                _, condition_texts = split_file_path_and_conditions(node.RawText)
+                unparsed = [text for text in condition_texts if parse_condition(text) is None]
+                if unparsed:
+                    failures.append((file, f"line {node.LineNumber + 1}: unrecognised conditions {unparsed}"))
+            else:
+                continue
+            for condition in conditions:
+                unresolved = [v for v in condition.Values if type(v) is str]
+                if unresolved:
+                    failures.append((file, f"line {node.LineNumber + 1}: unresolved {condition.ExportName} values {unresolved}"))
 
     assert not failures, failures
 
 
 def test_addon_load_conditions():
-    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     toc = TOCFile()
 
@@ -246,7 +271,7 @@ def test_addon_load_conditions():
 
 
 def test_plain_file_entry():
-    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     path = "Dragon/Dragon.lua"
     file = TOCFileEntry(path)
@@ -257,7 +282,7 @@ def test_plain_file_entry():
 
 
 def test_variable_file_entry():
-    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     path = "[Family]/Dragon.lua"
     file = TOCFileEntry(path)
@@ -268,19 +293,19 @@ def test_variable_file_entry():
 
 
 def test_conditional_file_entry():
-    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Wowhack, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     path = "[Family]/Dragon.lua"
-    conditions = [TOCAllowLoadGameType({TOCGameType.Plunderstorm}), TOCAllowLoadEnvironment({TOCEnvironment.Both})]
+    conditions = [TOCAllowLoadGameType({TOCGameType.Plunderstorm}), TOCAllowLoadEnvironment({TOCAddonEnvironment.Global})]
     file = TOCFileEntry(path, conditions)
     assert str(file) == path
     assert file.resolve_path(ctx) == f"{TOCFamily.Mainline}/Dragon.lua"
     assert not file.should_load(ctx)
-    assert file.export() == "[Family]/Dragon.lua [AllowLoadGameType plunderstorm] [AllowLoadEnvironment Both]"
+    assert file.export() == "[Family]/Dragon.lua [AllowLoadGameType plunderstorm] [AllowLoadEnvironment Global]"
 
 
 def test_textlocale_file_entry():
-    ctx = TOCEvaluationContext(TOCGameType.Mists, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Mists, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     path = "[TextLocale]/Dragon.lua"
     file = TOCFileEntry(path)
@@ -306,7 +331,7 @@ def test_textlocale_file_entry():
     ],
 )
 def test_regional_textlocale_file_entry(locale: TOCTextLocale, region: TOCRegion, expected: TOCTextLocale):
-    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, locale, Region=region)
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, locale, Region=region)
 
     path = "Locales/[RegionalTextLocale].lua"
     file = TOCFileEntry(path)
@@ -315,7 +340,7 @@ def test_regional_textlocale_file_entry(locale: TOCTextLocale, region: TOCRegion
 
 
 def test_regional_textlocale_requires_region():
-    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextLocale.enUS)
+    ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Game, TOCTextLocale.enUS)
 
     with pytest.raises(ValueError, match="Region"):
         TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)

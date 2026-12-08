@@ -73,8 +73,8 @@ def test_bool_directive_accepts_natural_forms():
 def test_condition_directives_accept_natural_forms():
     toc = TOCFile()
 
-    toc.AllowLoad = TOCEnvironment.Global
-    toc.AllowLoad = {TOCEnvironment.Global, TOCEnvironment.Glue}
+    toc.AllowLoad = TOCEnvironment.Game
+    toc.AllowLoad = {TOCEnvironment.Game, TOCEnvironment.Glue}
     toc.AllowLoad = TOCAllowLoad(frozenset({TOCEnvironment.Both}))
     assert_type(toc.AllowLoad, TOCAllowLoad | None)
 

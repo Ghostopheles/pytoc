@@ -11,6 +11,7 @@ class TOCEvaluationContext:
     TextLocale: TOCTextLocale
     LoadedAddons: dict[str, bool] = field(default_factory=dict)
     Region: Optional[TOCRegion] = None
+    AddonEnvironment: TOCAddonEnvironment = TOCAddonEnvironment.Global
 
     @property
     def Family(self) -> TOCFamily:

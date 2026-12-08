@@ -19,6 +19,7 @@ __all__ = [
     # enums
     "TOCGameType",
     "TOCEnvironment",
+    "TOCAddonEnvironment",
     "TOCFamily",
     "TOCTextLocale",
     "TOCRegion",
@@ -39,6 +40,7 @@ __all__ = [
     "TOCExcludeLoadGameType",
     "TOCExcludeLoadTextLocale",
     "TOCBootstrap",
+    "TOCLoadIntoEnvironment",
     "TOCConditionKey",
     "CONDITION_DIRECTIVES_TO_CLASS",
     "evaluate_conditions",
