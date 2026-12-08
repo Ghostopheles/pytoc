@@ -1,4 +1,5 @@
 ![Tests](https://github.com/Ghostopheles/pytoc/actions/workflows/tests.yml/badge.svg)
+![GitHub Tag](https://img.shields.io/github/v/tag/Ghostopheles/pytoc) ![PyPI Downloads](https://img.shields.io/pypi/dm/wow-pytoc)
 
 # pytoc
 
