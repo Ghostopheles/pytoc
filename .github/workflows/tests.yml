@@ -45,7 +45,7 @@ jobs:
       run: |
         git clone https://github.com/Gethe/wow-ui-source.git
         cd wow-ui-source
-        git checkout beta
+        git checkout ptr2
 
     - name: Test with pytest
       run: uv run pytest
