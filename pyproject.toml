@@ -25,6 +25,7 @@ Changelog = "https://github.com/Ghostopheles/pytoc/blob/master/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
+    "pyright>=1.1.411",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",
     "rich>=14.2.0",
@@ -32,7 +33,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.9.21"]
+requires = ["uv_build==0.11.7"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
@@ -46,6 +47,12 @@ testpaths = [
 filterwarnings = [
     "ignore::pytest.PytestCacheWarning"
 ]
+
+[tool.pyright]
+include = ["src/pytoc", "tests/typing"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.ruff]
 exclude = [
@@ -71,7 +78,11 @@ indent-width = 4
 select = ["E9", "F63", "F7", "F82"]
 fixable = ["ALL"]
 
+[tool.ruff.lint.isort]
+length-sort = true
+force-wrap-aliases = true
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
-line-ending = "auto"
+line-ending = "cr-lf"

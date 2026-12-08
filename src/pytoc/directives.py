@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Optional, List, Type
+from typing import Any, List, Union, Optional
 from dataclasses import dataclass, field
 
 
@@ -7,6 +7,15 @@ from .enums import TOCTextLocale
 from .utils import StringToBoolean
 from .shared import PYTOC_DEFAULT_LOCALE
 from .load_conditions import TOCAllowLoad, TOCAllowLoadGameType, TOCAllowLoadTextLocale
+
+
+def _as_locale(locale: Union[TOCTextLocale, str, None]) -> Optional[TOCTextLocale]:
+    """Resolves a locale name to its enum member, or None if it isn't a known locale."""
+    if isinstance(locale, TOCTextLocale):
+        return locale
+    if isinstance(locale, str):
+        return TOCTextLocale.__members__.get(locale)
+    return None
 
 
 @dataclass
@@ -48,7 +57,7 @@ class TOCListValue[T]:
     Raw: str
     Value: List[T]
 
-    Converter: Callable[[str], T] = field(repr=False, default=None)
+    Converter: Optional[Callable[[str], T]] = field(repr=False, default=None)
 
     def __post_init__(self):
         if self.Converter is None:
@@ -128,8 +137,8 @@ class TOCLocalizedDirectiveValue:
         default_text = self.__cleanup_text(self.Raw)
         self.set_translation(PYTOC_DEFAULT_LOCALE, default_text)
 
-    def __str__(self):
-        return self.get_translation(PYTOC_DEFAULT_LOCALE)
+    def __str__(self) -> str:
+        return self.get_translation(PYTOC_DEFAULT_LOCALE) or ""
 
     def __bytes__(self):
         return self.__str__().encode("utf-8")
@@ -142,21 +151,19 @@ class TOCLocalizedDirectiveValue:
         else:
             return super().__eq__(other)
 
-    def get_translation(self, locale: TOCTextLocale) -> Optional[str]:
-        return self.Localizations.get(locale)
+    def get_translation(self, locale: Union[TOCTextLocale, str]) -> Optional[str]:
+        key = _as_locale(locale)
+        return None if key is None else self.Localizations.get(key)
 
-    def set_translation(self, locale: TOCTextLocale, text: str):
-        if not isinstance(locale, TOCTextLocale):
-            if locale is not None:
-                locale = TOCTextLocale[locale]
-            else:
-                locale = PYTOC_DEFAULT_LOCALE
+    def set_translation(self, locale: Union[TOCTextLocale, str, None], text: str):
+        key = PYTOC_DEFAULT_LOCALE if locale is None else _as_locale(locale)
+        if key is None:
+            raise KeyError(locale)
 
-        text = self.__cleanup_text(text)
-        self.Localizations[locale] = text
+        self.Localizations[key] = self.__cleanup_text(text)
 
-    def has_translation(self, locale: TOCTextLocale) -> bool:
-        return self.Localizations.get(locale, None) is not None
+    def has_translation(self, locale: Union[TOCTextLocale, str]) -> bool:
+        return self.get_translation(locale) is not None
 
 
 # schema
@@ -165,9 +172,9 @@ class TOCLocalizedDirectiveValue:
 @dataclass(frozen=True)
 class TOCDirectiveSpec:
     Name: str
-    ValueType: Type  # i.e. TOCBoolType, etc
+    ValueType: Any  # i.e. TOCBoolType, or a subscripted generic like TOCListValue[int]
     Aliases: Optional[tuple[str, ...]] = None
-    AliasFunc: Callable[[str], bool] = None  # func that takes in the directive name, and returns true if it is an alias
+    AliasFunc: Optional[Callable[[str], bool]] = None  # func that takes in the directive name, and returns true if it is an alias
     CanBeLocalized: bool = False
     AllowDuplicates: bool = True
 

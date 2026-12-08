@@ -37,16 +37,22 @@ for file_line in toc.Files:
 
 ### Writing a TOC file
 
+Assign directives directly. Every form below is type-checked - the setter accepts
+the natural Python value for each directive, and the getter returns the parsed wrapper.
+
 ```py
-from pytoc import TOCFile, TOCLocalizedDirectiveValue, TOCListValue, TOCTextLocale
+from pytoc import TOCFile, TOCGameType, TOCTextLocale
 
 toc = TOCFile()
-toc.Interface = TOCListValue("110000", [110000])
-toc.Author = TOCLocalizedDirectiveValue("Ghost")
-toc.Title = TOCLocalizedDirectiveValue(
-    "MyAddon",
-    {TOCTextLocale.frFR: "MonAddon", TOCTextLocale.deDE: "MeinAddon"},
-)
+toc.Interface = 110000                    # or [110000, 110105], or "110000, 110105"
+toc.Author = "Ghost"
+toc.Title = "MyAddon"
+toc.SavedVariables = ["MyAddonConfig", "MyAddonData"]
+toc.LoadOnDemand = True
+toc.AllowLoadGameType = TOCGameType.Classic
+
+toc.set_translation("Title", TOCTextLocale.frFR, "MonAddon")
+toc.set_translation("Title", TOCTextLocale.deDE, "MeinAddon")
 
 toc.add_file("MyAddon.lua")
 toc.add_file("MyAddon.xml")
@@ -55,13 +61,69 @@ toc.add_dependency("totalRP3", required=False)
 toc.export("path/to/MyAddon.toc", overwrite=True)
 ```
 
+Passing `None` (or `del`) removes a directive:
+
+```py
+toc.LoadOnDemand = None
+del toc.SavedVariables
+```
+
+The wrapper types still work if you want to build a value explicitly:
+
+```py
+from pytoc import TOCListValue, TOCLocalizedDirectiveValue
+
+toc.Interface = TOCListValue[int]("110000", [110000])
+toc.Title = TOCLocalizedDirectiveValue("MyAddon", {TOCTextLocale.frFR: "MonAddon"})
+```
+
+### Custom and unknown directives
+
+The game tolerates directives pytoc doesn't know about, and some external tooling
+requires them. Assigning an unrecognised attribute writes a real directive line:
+
+```py
+toc.MyCustomThing = "value"        # -> '## MyCustomThing: value'
+print(toc.MyCustomThing)
+```
+
+For names that aren't valid Python identifiers, use the explicit API:
+
+```py
+toc.set_directive("X-Website", "https://ghst.tools")
+toc.set_directive("Title-deDE", "MeinAddon")
+
+toc.get_directive("X-Website")
+toc.remove_directive("X-Website")
+```
+
+Misspelling a *known* directive is rejected rather than silently written out:
+
+```py
+toc.interface = 110000   # AttributeError: 'interface' is not a directive; did you mean 'Interface'?
+```
+
+### Localization
+
+`set_translation` edits one locale and leaves the rest alone. Values read back from
+a localizable directive write through, so `set_translation` on them also persists.
+
+```py
+toc.Title = "MyAddon"
+toc.set_translation("Title", TOCTextLocale.deDE, "MeinAddon")
+toc.Title.set_translation(TOCTextLocale.frFR, "MonAddon")   # also persists
+
+toc.get_translation("Title", TOCTextLocale.deDE)   # 'MeinAddon'
+toc.set_translation("Title", TOCTextLocale.deDE, None)   # removes just '## Title-deDE'
+```
+
 ### Round-trip
 
 Reading and exporting an existing file produces byte-identical output.
 
 ```py
 toc = TOCFile("MyAddon.toc")
-toc.Author = TOCLocalizedDirectiveValue("NewAuthor")
+toc.Author = "NewAuthor"
 toc.export("MyAddon.toc", overwrite=True)
 # Every line unchanged except ## Author:
 ```
@@ -91,7 +153,14 @@ for file_line in toc.Files:
 
 > [!NOTE]
 > - `Dependencies` and `OptionalDeps` are `TOCListValue[str]`; use `add_dependency(name, required=True/False)` to append safely.
-> - `X-` prefixed fields are available via `toc.ExtendedDirectives` (a `dict[str, str]`).
-> - Unrecognised directives (non-`X-`, not in the known list) land in `toc.UnknownDirectives` and are **not** exported.
+> - `X-` prefixed fields are readable via `toc.ExtendedDirectives`, and unrecognised ones (non-`X-`, not in the known list) via `toc.UnknownDirectives`. Both are read-only snapshots - write with `set_directive`.
+> - Unrecognised directives **are** preserved and exported; they round-trip like any other line.
 > - Multiple occurrences of the same directive are merged - last value wins for scalars, values are combined for list fields.
 > - Comments and blank lines are preserved on round-trip.
+> - Directive attributes are descriptors, so a type checker won't narrow them across a `is not None` check (each access re-reads the file). Bind to a local first:
+>   ```py
+>   title = toc.Title
+>   if title is not None:
+>       print(title.get_translation(TOCTextLocale.deDE))
+>   ```
+> - Because arbitrary directives are assignable, a type checker cannot flag a typo'd attribute name. Typos that resemble a known directive are caught at runtime instead.

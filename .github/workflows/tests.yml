@@ -38,6 +38,9 @@ jobs:
     - name: Format with ruff
       run: uv run ruff format --check
 
+    - name: Type check with pyright
+      run: uv run pyright
+
     - name: Clone Blizzard UI
       run: |
         git clone https://github.com/Gethe/wow-ui-source.git

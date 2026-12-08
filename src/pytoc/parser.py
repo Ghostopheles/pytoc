@@ -62,9 +62,9 @@ class TOCDirectiveLine(TOCLineNode):
     RawText: str
     CanonicalName: str
     RawName: str
-    Locale: Optional[str]
+    Locale: Optional[TOCTextLocale]
     Value: Any
-    ExtendedName: str = None
+    ExtendedName: Optional[str] = None
     IsExtendedDirective: bool = False
     AllowDuplicates: bool = True
 
@@ -155,9 +155,8 @@ def parse_typed_value(raw_value: str, spec: TOCDirectiveSpec):
         return TOCEnumValue[enum_type](raw_value, enum_type[raw_value.strip()])
 
     if _type in CONDITION_DIRECTIVES_TO_CLASS.values():
-        if not isinstance(raw_value, list):
-            raw_value = frozenset([raw_value])
-        return _type(raw_value)
+        values = raw_value if isinstance(raw_value, list) else frozenset([raw_value])
+        return _type(values)
 
     if not isinstance(raw_value, _type):
         return _type(raw_value)
@@ -236,7 +235,7 @@ def parse_condition(text: str) -> Optional[TOCCondition]:
 
 def parse_file_line(line_no: int, line: str):
     raw_path, condition_texts = split_file_path_and_conditions(line)
-    conditions = [parse_condition(text) for text in condition_texts]
+    conditions = [parsed for text in condition_texts if (parsed := parse_condition(text)) is not None]
     if not conditions:
         return TOCFileEntryLine(
             line_no,
@@ -261,7 +260,7 @@ class TOCAST:
     Lines: list[TOCLineNode]
 
     @classmethod
-    def from_lines(cls, lines: List[str]):
+    def from_lines(cls, lines: list[str]):
         toc_lines = []
         for line_no, raw_line in enumerate(lines):
             stripped = raw_line.rstrip("\n")
