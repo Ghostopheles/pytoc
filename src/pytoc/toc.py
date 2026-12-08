@@ -38,6 +38,7 @@ __all__ = [
     "TOCExcludeLoadEnvironment",
     "TOCExcludeLoadGameType",
     "TOCExcludeLoadTextLocale",
+    "TOCBootstrap",
     "TOCConditionKey",
     "CONDITION_DIRECTIVES_TO_CLASS",
     "evaluate_conditions",

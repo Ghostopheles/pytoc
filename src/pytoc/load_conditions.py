@@ -18,7 +18,10 @@ class TOCCondition(ABC):
     def evaluate(self, ctx: TOCEvaluationContext) -> bool: ...
 
     def export(self, add_newline: bool = True) -> str:
-        body = f"[{self.ExportName} " + ", ".join(sorted(str(v) for v in self.Values)) + "]"
+        if self.Values:
+            body = f"[{self.ExportName} " + ", ".join(sorted(str(v) for v in self.Values)) + "]"
+        else:
+            body = f"[{self.ExportName}]"
         return body + ("\n" if add_newline else "")
 
 
@@ -97,6 +100,16 @@ class TOCExcludeLoadTextLocale(TOCCondition):
         return ctx.TextLocale not in self.Values
 
 
+# argumentless flag; it never gates loading, so it always passes
+@dataclass(frozen=True)
+class TOCBootstrap(TOCCondition):
+    Values: frozenset[str] = frozenset()
+    ExportName: str = "Bootstrap"
+
+    def evaluate(self, ctx: TOCEvaluationContext) -> bool:
+        return True
+
+
 CONDITION_DIRECTIVES_TO_CLASS = {
     "AllowLoad": TOCAllowLoad,
     "AllowLoadGameType": TOCAllowLoadGameType,
@@ -106,13 +119,20 @@ CONDITION_DIRECTIVES_TO_CLASS = {
     "ExcludeLoadGameType": TOCExcludeLoadGameType,
     "ExcludeLoadEnvironment": TOCExcludeLoadEnvironment,
     "ExcludeLoadTextLocale": TOCExcludeLoadTextLocale,
+    "Bootstrap": TOCBootstrap,
 }
 CONDITION_DIRECTIVES_LOWER = {key.lower(): cls for key, cls in CONDITION_DIRECTIVES_TO_CLASS.items()}
 
+
+def _value_lookup(cls: type[TOCCondition]) -> dict[str, StrEnum]:
+    value_type = get_args(cls.__annotations__["Values"])[0]
+    if not (isinstance(value_type, type) and issubclass(value_type, StrEnum)):
+        return {}
+    return {member.value.lower(): member for member in value_type}
+
+
 # Keyed off each class's `Values: frozenset[<Enum>]` annotation, so a new condition class needs no extra registration.
-_CONDITION_VALUE_LOOKUP: dict[type[TOCCondition], dict[str, StrEnum]] = {
-    cls: {member.value.lower(): member for member in get_args(cls.__annotations__["Values"])[0]} for cls in CONDITION_DIRECTIVES_TO_CLASS.values()
-}
+_CONDITION_VALUE_LOOKUP: dict[type[TOCCondition], dict[str, StrEnum]] = {cls: _value_lookup(cls) for cls in CONDITION_DIRECTIVES_TO_CLASS.values()}
 
 
 def resolve_condition_value(condition_class: type[TOCCondition], raw: str) -> Any:

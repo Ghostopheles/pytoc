@@ -17,6 +17,7 @@
 - Fixed `## AllowLoadGameType: a, b` (and the other condition directives) being parsed as a single value containing the comma and trailing newline.
 - `TOCCondition.export` sorts its values, so exported condition text is deterministic.
 - Added the `forever`, `camelot` and `cata` game types.
+- Added the argumentless `[Bootstrap]` condition (`TOCBootstrap`). It is parsed and round-tripped, and always passes evaluation.
 
 **Breaking:** `TOCFile` no longer uses a metaclass, and `_DirectiveDescriptor` / `_TOCFileMeta` are gone. Assigning an unknown attribute now mutates the file rather than the instance.
 

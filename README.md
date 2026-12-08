@@ -156,6 +156,10 @@ ctx = TOCEvaluationContext(TOCGameType.Mainline, TOCEnvironment.Global, TOCTextL
 TOCFileEntry("Locales/[RegionalTextLocale].lua").resolve_path(ctx)  # "Locales/enGB.lua"
 ```
 
+Variables are only expanded in file entries. In directive lines they are not expanded and stay in the value as literal text (`## Title: [Family] Addon` reads as `[Family] Addon`).
+
+`[Bootstrap]` is accepted on file entries and directive lines. It takes no arguments and always passes, so it never changes whether something loads.
+
 ### Conditional directives
 
 Directive lines take the same inline load conditions as file entries, so one directive can have several variants:

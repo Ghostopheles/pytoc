@@ -209,3 +209,49 @@ def test_condition_value_case_does_not_split_variants(tmp_path: Path):
     toc = TOCFile(path)
     toc.remove_directive("Title", conditions=forever_only())
     assert toc.get_directive_variants("Title") == []
+
+
+BOOTSTRAP_SOURCE = """## Interface: 120000
+## Title: My Addon
+## Title: My Addon Boot [Bootstrap]
+
+Core.lua [Bootstrap]
+Main.lua [bootstrap] [AllowLoadGameType standard]
+"""
+
+
+@pytest.fixture
+def bootstrap_path(tmp_path: Path) -> Path:
+    path = tmp_path / "Bootstrap.toc"
+    path.write_bytes(BOOTSTRAP_SOURCE.encode("utf-8"))
+    return path
+
+
+def test_bootstrap_round_trip_is_byte_exact(bootstrap_path: Path, tmp_path: Path):
+    out = tmp_path / "RoundTrip.toc"
+    TOCFile(bootstrap_path).export(out)
+    assert out.read_bytes() == bootstrap_path.read_bytes()
+
+
+def test_bootstrap_file_entries_parse_and_load(bootstrap_path: Path):
+    toc = TOCFile(bootstrap_path)
+    core, main = (line.FileEntry for line in toc.Files)
+    assert core.RawFilePath == "Core.lua"
+    assert core.Conditions == [TOCBootstrap()]
+    assert main.Conditions == [TOCBootstrap(), TOCAllowLoadGameType(frozenset({TOCGameType.Standard}))]
+    assert core.should_load(FOREVER)
+    assert main.should_load(STANDARD)
+    assert not main.should_load(FOREVER)
+    assert toc.can_load_addon(FOREVER) == (True, TOCAddonLoadError.Success)
+
+
+def test_bootstrap_directive_is_a_variant(bootstrap_path: Path):
+    toc = TOCFile(bootstrap_path)
+    assert str(toc.Title) == "My Addon"
+    assert str(toc.get_directive("Title", FOREVER)) == "My Addon Boot"
+    assert [n.Conditions for n in toc.get_directive_variants("Title")] == [None, [TOCBootstrap()]]
+
+
+def test_bootstrap_export_has_no_arguments():
+    assert TOCBootstrap().export(add_newline=False) == "[Bootstrap]"
+    assert parse_file_line(1, "Core.lua [Bootstrap]").FileEntry.export() == "Core.lua [Bootstrap]"
