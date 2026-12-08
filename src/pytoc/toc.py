@@ -202,6 +202,8 @@ class TOCFile:
     AllowLoadTextLocale = AllowLoadTextLocaleDirective("AllowLoadTextLocale")
     UseSecureEnvironment = BoolDirective("UseSecureEnvironment")
     AllowAddOnTableAccess = BoolDirective("AllowAddOnTableAccess")
+    PrivateSavedVariables = BoolDirective("PrivateSavedVariables")
+    BindingsFile = LocalizedDirective("BindingsFile")
 
     def __init__(self, file_path: Optional[Union[str, Path]] = None):
         self._AST: TOCAST = TOCAST.empty()

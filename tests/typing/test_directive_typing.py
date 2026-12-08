@@ -70,6 +70,18 @@ def test_bool_directive_accepts_natural_forms():
     assert bool(toc.LoadOnDemand) is True
 
 
+def test_private_saved_variables_and_bindings_file_accept_natural_forms():
+    toc = TOCFile()
+    toc.PrivateSavedVariables = True
+    toc.PrivateSavedVariables = "1"
+    assert_type(toc.PrivateSavedVariables, TOCBoolType | None)
+    assert bool(toc.PrivateSavedVariables) is True
+
+    toc.BindingsFile = "Bindings.xml"
+    assert_type(toc.BindingsFile, TOCLocalizedDirectiveValue | None)
+    assert toc.BindingsFile == "Bindings.xml"
+
+
 def test_condition_directives_accept_natural_forms():
     toc = TOCFile()
 

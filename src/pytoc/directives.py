@@ -250,6 +250,8 @@ TOC_DIRECTIVES: dict[str, TOCDirectiveSpec] = {
     "AllowLoadTextLocale": TOCDirectiveSpec(Name="AllowLoadTextLocale", ValueType=TOCAllowLoadTextLocale),
     "UseSecureEnvironment": TOCDirectiveSpec(Name="UseSecureEnvironment", ValueType=TOCBoolType),
     "AllowAddOnTableAccess": TOCDirectiveSpec(Name="AllowAddOnTableAccess", ValueType=TOCBoolType),
+    "PrivateSavedVariables": TOCDirectiveSpec(Name="PrivateSavedVariables", ValueType=TOCBoolType),
+    "BindingsFile": TOCDirectiveSpec(Name="BindingsFile", ValueType=TOCLocalizedDirectiveValue, CanBeLocalized=True),
 }
 ALIAS_TO_CANONICAL: dict[str, str] = dict()
 ALIAS_FUNCTIONS: dict[str, Callable[[str], bool]] = dict()

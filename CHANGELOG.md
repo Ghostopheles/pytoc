@@ -1,3 +1,7 @@
+# Unreleased
+
+- New directives: `PrivateSavedVariables` (boolean) and `BindingsFile` (path to a bindings XML file).
+
 # 0.9.0
 
 ## Writing directives

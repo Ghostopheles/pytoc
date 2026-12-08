@@ -256,6 +256,54 @@ class TestTranslations:
         assert reread.Title.get_translation(TOCTextLocale.frFR) == "GrasTools"
 
 
+class TestPrivateSavedVariablesAndBindingsFile:
+    def test_parsed_from_file(self, tmp_path):
+        src = tmp_path / "in.toc"
+        src.write_text(
+            "## Interface: 120000\n## PrivateSavedVariables: 1\n## BindingsFile: Bindings/MyBindings.xml\n\nFile.lua\n", encoding="utf-8", newline=""
+        )
+
+        toc = TOCFile(src)
+        assert bool(toc.PrivateSavedVariables) is True
+        assert toc.BindingsFile == "Bindings/MyBindings.xml"
+
+    def test_absent_by_default(self):
+        toc = TOCFile()
+        assert toc.PrivateSavedVariables is None
+        assert toc.BindingsFile is None
+
+    def test_written_and_roundtripped(self, tmp_path):
+        toc = TOCFile()
+        toc.PrivateSavedVariables = True
+        toc.BindingsFile = "Bindings.xml"
+
+        out = tmp_path / "out.toc"
+        toc.export(out, overwrite=True)
+        text = out.read_text(encoding="utf-8")
+        assert "## PrivateSavedVariables: " in text
+        assert "## BindingsFile: Bindings.xml\n" in text
+
+        reread = TOCFile(out)
+        assert bool(reread.PrivateSavedVariables) is True
+        assert reread.BindingsFile == "Bindings.xml"
+
+    def test_edit_preserves_positioning(self, tmp_path):
+        src = tmp_path / "in.toc"
+        src.write_text("## PrivateSavedVariables: 0\n# keep\n## BindingsFile: Old.xml\n\nFile.lua\n", encoding="utf-8", newline="")
+
+        toc = TOCFile(src)
+        assert bool(toc.PrivateSavedVariables) is False
+        toc.PrivateSavedVariables = True
+        toc.BindingsFile = "New.xml"
+
+        out = tmp_path / "out.toc"
+        toc.export(out, overwrite=True)
+        lines = out.read_text(encoding="utf-8").split("\n")
+        assert lines[0].startswith("## PrivateSavedVariables: ")
+        assert lines[1:] == ["# keep", "## BindingsFile: New.xml", "", "File.lua", ""]
+        assert bool(TOCFile(out).PrivateSavedVariables) is True
+
+
 class TestMutationPreservesPositioning:
     def test_arbitrary_directive_edit_leaves_other_lines_untouched(self, tmp_path):
         src = tmp_path / "in.toc"
